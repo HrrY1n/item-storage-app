@@ -1,5 +1,6 @@
 import { syncRepository } from '../db/repositories/syncRepository'
 import { isRecognitionImage, validateRecognitionCandidate, type RecognitionMode } from '../domain/recognition'
+import { apiFetch, apiOrigin, isIosApp } from './apiClient'
 
 /** 浏览器缩图并重新编码，上传内容不保留原图的 EXIF 元数据。 */
 export async function prepareRecognitionImage(file: File, crop = { top: 0, bottom: 100 }): Promise<{ image: string; width: number; height: number }> {
@@ -54,7 +55,8 @@ export async function recognizeItemImage(image: string, mode: RecognitionMode, c
   signal.addEventListener('abort', abort, { once: true })
   const timer = window.setTimeout(abort, 60000)
   try {
-    const response = await fetch('/api/ai/recognize', {
+    const endpoint = isIosApp() ? `${apiOrigin()}/api/ai/recognize` : '/api/ai/recognize'
+    const response = await apiFetch(endpoint, {
       method: 'POST', signal: controller.signal,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${state.secret}` },
       body: JSON.stringify({ image, mode, categoryNames }),
