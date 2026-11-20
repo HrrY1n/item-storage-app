@@ -2,8 +2,9 @@
 import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 
-const CDP = 'http://127.0.0.1:9222'
-const OUT = '.tmp/browser-verification/recognition'
+const CDP = process.env.AI_VERIFY_CDP ?? 'http://127.0.0.1:9222'
+const APP = process.env.AI_VERIFY_APP_URL ?? 'http://127.0.0.1:5173'
+const OUT = process.env.AI_VERIFY_OUTPUT ?? '.tmp/browser-verification/recognition'
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const results = [], exceptions = [], requests = [], held = []
 let replyMode = 'success'
@@ -68,18 +69,21 @@ class Session {
     const { data } = await this.send('Page.captureScreenshot', { format: 'png' })
     await writeFile(`${OUT}/${name}.png`, Buffer.from(data, 'base64'))
   }
-  async file() {
+  async files(count = 1, expected = 1, marker = 0) {
     await this.ev(`(async()=>{
       const canvas=document.createElement('canvas');canvas.width=640;canvas.height=400;
-      const c=canvas.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,640,400);
-      c.fillStyle='#333';c.font='28px sans-serif';c.fillText('交互测试订单',30,70);c.fillText('耳机  ¥199.90',30,140);
-      c.fillText('2026-01-15',30,210);
-      const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
-      const files=new DataTransfer();files.items.add(new File([blob],'test-order.png',{type:'image/png'}));
+      const c=canvas.getContext('2d'),files=new DataTransfer();
+      for(let i=0;i<${count};i++){
+        c.fillStyle='#fff';c.fillRect(0,0,640,400);c.fillStyle='#333';c.font='28px sans-serif';
+        c.fillText('交互测试订单 '+(${marker}+i),30,70);c.fillText('耳机  ¥199.90',30,140);c.fillText('2026-01-15',30,210);
+        const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+        files.items.add(new File([blob],'test-order-'+i+'.png',{type:'image/png'}));
+      }
       const input=document.querySelector('[data-ai-file="album"]');input.files=files.files;input.dispatchEvent(new Event('change',{bubbles:true}));
     })()`)
-    await this.until(`!!document.querySelector('img[alt="待识别图片预览"]') && ![...document.querySelectorAll('[role="status"]')].some(e=>e.textContent.includes('准备图片'))`)
+    await this.until(`document.querySelectorAll('section[aria-label="待识别图片"] img').length===${expected} && ![...document.querySelectorAll('[role="status"]')].some(e=>e.textContent.includes('准备图片'))`)
   }
+  async file() { await this.files() }
 }
 async function connect(url) {
   const ws = new WebSocket(url)
@@ -99,8 +103,8 @@ try {
   await page.send('Page.enable'); await page.send('Runtime.enable')
   await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
   await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
-  await page.send('Fetch.enable', { patterns: [{ urlPattern: '*://127.0.0.1:5173/api/ai/recognize', requestStage: 'Request' }] })
-  await page.send('Page.navigate', { url: 'http://127.0.0.1:5173/items/new' })
+  await page.send('Fetch.enable', { patterns: [{ urlPattern: `${APP}/api/ai/recognize`, requestStage: 'Request' }] })
+  await page.send('Page.navigate', { url: `${APP}/items/new` })
   await page.until(`!!document.querySelector('[data-ai-entry]')`)
   await page.click('input[aria-label="物品名称"]')
   await page.send('Input.insertText', { text: '手工填写的名称' })
@@ -150,6 +154,44 @@ try {
     && [...document.querySelectorAll('input[placeholder="0.00"]')].some(input=>input.value==='199.90')
     && document.activeElement.hasAttribute('data-ai-entry')`)
   await page.check('AI apply does not save any item', `(async()=>{const {db}=await import('/src/db/db.ts');return await db.items.count()===0})()`)
+  await page.click('[data-ai-entry]'); await sleep(400)
+  await page.check('Album allows multiple selection', `document.querySelector('[data-ai-file="album"]').multiple`)
+  const requestsBeforeMulti = requests.length
+  await page.files(2, 2, 10)
+  const initialImages = await page.ev(`[...document.querySelectorAll('section[aria-label="待识别图片"] img')].map(img=>img.src)`)
+  await page.check('Two images stay in the open sheet with no automatic upload', `!!document.querySelector('dialog[aria-label="AI 辅助录入"]') && document.querySelector('[data-ai-content]').textContent.includes('已选择 2 / 4 张')`)
+  assert.equal(requests.length, requestsBeforeMulti)
+  await page.ev(`(async()=>{const canvas=document.createElement('canvas');canvas.width=80;canvas.height=60;const c=canvas.getContext('2d');c.fillStyle='blue';c.fillRect(0,0,80,60);const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));const files=new DataTransfer();files.items.add(new File([blob],'valid.png',{type:'image/png'}));files.items.add(new File([new Uint8Array(15*1024*1024+1)],'too-large.jpg',{type:'image/jpeg'}));const input=document.querySelector('[data-ai-file="album"]');input.files=files.files;input.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+  await page.until(`document.querySelectorAll('section[aria-label="待识别图片"] img').length===3 && document.querySelector('dialog [role="alert"]')?.textContent.includes('第 2 张')`)
+  const appendedImages = await page.ev(`[...document.querySelectorAll('section[aria-label="待识别图片"] img')].map(img=>img.src)`)
+  assert.deepEqual(appendedImages.slice(0, 2), initialImages)
+  results.push('A mixed valid and invalid addition keeps existing images and adds the valid one')
+  await page.files(1, 4, 25)
+  const fullImages = await page.ev(`[...document.querySelectorAll('section[aria-label="待识别图片"] img')].map(img=>img.src)`)
+  await page.check('Four selected images disable further additions', `document.querySelector('[data-ai-content]').textContent.includes('已选择 4 / 4 张') && [...document.querySelectorAll('dialog button')].find(button=>button.textContent==='继续添加图片').disabled`)
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 1, mobile: true })
+  await page.check('Multi-image selection and its action fit a small screen', `(()=>{const p=document.querySelector('dialog .modal-sheet-panel'),f=document.querySelector('[data-ai-actions]'),r=f.getBoundingClientRect();return p.scrollWidth<=p.clientWidth&&r.top>=0&&r.bottom<=innerHeight+1})()`)
+  await page.shot('00-multiple-images-small-screen')
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+  await page.files(2, 4, 30)
+  await page.until(`document.querySelector('dialog [role="alert"]')?.textContent.includes('最多选择 4 张')`)
+  assert.deepEqual(await page.ev(`[...document.querySelectorAll('section[aria-label="待识别图片"] img')].map(img=>img.src)`), fullImages)
+  results.push('An over-limit selection preserves all existing images')
+  await page.click('button[aria-label="移除第 2 张图片"]')
+  await page.until(`document.querySelectorAll('section[aria-label="待识别图片"] img').length===3`)
+  await page.click('button[aria-label="移除第 3 张图片"]')
+  await page.until(`document.querySelectorAll('section[aria-label="待识别图片"] img').length===2`)
+  const selectedImages = await page.ev(`[...document.querySelectorAll('section[aria-label="待识别图片"] img')].map(img=>img.src)`)
+  assert.deepEqual(selectedImages, [appendedImages[0], appendedImages[2]])
+  await page.click('dialog button', '订单截图')
+  await page.click('dialog button', '开始识别')
+  await page.until(`!!document.querySelector('section[aria-label="识别结果"]')`)
+  assert.equal(requests.length, requestsBeforeMulti + 1)
+  assert.deepEqual(requests.at(-1).images, selectedImages)
+  assert.equal(requests.at(-1).mode, 'order')
+  results.push('Combined config and payment images are sent in one order recognition request')
+  await page.click('dialog button[aria-label="关闭 AI 识别"]')
+  await page.until(`!document.querySelector('dialog[aria-label="AI 辅助录入"]')`)
   await page.click('[data-ai-entry]'); await sleep(400); await page.file()
   replyMode = 'quota'
   await page.click('dialog button', '开始识别')
@@ -177,7 +219,7 @@ try {
   })()`)
   const businessBefore = await page.ev(`(async()=>{const {db}=await import('/src/db/db.ts');return JSON.stringify({items:await db.items.toArray(),outbox:await db.syncQueue.toArray()})})()`)
   replyMode = 'success'
-  await page.send('Page.navigate', { url: 'http://127.0.0.1:5173/items/new' })
+  await page.send('Page.navigate', { url: `${APP}/items/new` })
   await page.until(`!!document.querySelector('[data-ai-entry]')`)
   await page.click('[data-ai-entry]'); await sleep(400); await page.file(); await sleep(300)
   const visibleActions = `(()=>{const footer=document.querySelector('[data-ai-actions]'),r=footer.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1&&[...footer.querySelectorAll('button')].every(b=>{const q=b.getBoundingClientRect();return q.width>=44&&q.height>=44&&q.top>=0&&q.bottom<=innerHeight+1})})()`
@@ -218,9 +260,8 @@ try {
   const requestsBeforeReplacement = requests.length
   await page.ev(`(()=>{const files=new DataTransfer();files.items.add(new File([new Uint8Array(15*1024*1024+1)],'too-large.jpg',{type:'image/jpeg'}));const input=document.querySelector('[data-ai-file="album"]');input.files=files.files;input.dispatchEvent(new Event('change',{bubbles:true}))})()`)
   await page.until(`document.querySelector('dialog [role="alert"]')?.textContent.includes('15 MB')`)
-  await page.check('A failed replacement clears the old preview and disables recognition', `!document.querySelector('img[alt="待识别图片预览"]') && [...document.querySelectorAll('[data-ai-actions] button')].find(b=>b.textContent==='开始识别').disabled`)
+  await page.check('A failed addition preserves the existing image and recognition remains available', `!!document.querySelector('img[alt="待识别图片预览"]') && ![...document.querySelectorAll('[data-ai-actions] button')].find(b=>b.textContent==='开始识别').disabled`)
   assert.equal(requests.length, requestsBeforeReplacement)
-  await page.file()
   await page.ev(`(async()=>{const canvas=document.createElement('canvas');canvas.width=1170;canvas.height=10000;const c=canvas.getContext('2d');c.fillStyle='red';c.fillRect(0,0,1170,4000);c.fillStyle='lime';c.fillRect(0,4000,1170,2000);c.fillStyle='blue';c.fillRect(0,6000,1170,4000);const blob=await new Promise(r=>canvas.toBlob(r,'image/png'));const files=new DataTransfer();files.items.add(new File([blob],'long-order.png',{type:'image/png'}));const input=document.querySelector('[data-ai-file="album"]');input.files=files.files;input.dispatchEvent(new Event('change',{bubbles:true}))})()`)
   await page.until(`!!document.querySelector('section[aria-label="裁剪识别区域"]') && !document.querySelector('dialog [role="status"]')`)
   await page.check('Long screenshots require a local region selection before upload', `document.querySelector('[data-ai-content]').textContent.includes('这是一张长截图') && ![...document.querySelectorAll('[data-ai-actions] button')].some(b=>b.textContent==='开始识别')`)
@@ -233,12 +274,22 @@ try {
   await page.ev(`(()=>{for(const [label,value] of [['裁剪下边界','60'],['裁剪上边界','40']]){const input=document.querySelector('input[aria-label="'+label+'"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}))}})()`)
   await page.shot('05-local-crop')
   await page.click('[data-ai-actions] button', '使用此区域')
-  await page.until(`!!document.querySelector('img[alt="待识别图片预览"]') && !document.querySelector('dialog [role="status"]')`)
-  await page.check('Crop uses original pixels, not the shrunken full screenshot', `(()=>{const img=document.querySelector('img[alt="待识别图片预览"]');return img.naturalWidth===936&&img.naturalHeight===1600})()`)
-  await page.check('Cropped preview contains only the chosen region', `(()=>{const img=document.querySelector('img[alt="待识别图片预览"]'),c=document.createElement('canvas');c.width=1;c.height=1;const x=c.getContext('2d');x.drawImage(img,0,0,1,1);const [r,g,b]=x.getImageData(0,0,1,1).data;return g>240&&r<15&&b<15})()`)
+  await page.until(`!!document.querySelector('img[alt="待识别图片 2 预览"]') && !document.querySelector('dialog [role="status"]')`)
+  await page.check('Crop keeps the first image and uses original pixels for the second', `(()=>{const img=document.querySelector('img[alt="待识别图片 2 预览"]');return !!document.querySelector('img[alt="待识别图片 1 预览"]')&&img.naturalWidth===936&&img.naturalHeight===1600})()`)
+  await page.check('Cropped preview contains only the chosen region', `(()=>{const img=document.querySelector('img[alt="待识别图片 2 预览"]'),c=document.createElement('canvas');c.width=1;c.height=1;const x=c.getContext('2d');x.drawImage(img,0,0,1,1);const [r,g,b]=x.getImageData(0,0,1,1).data;return g>240&&r<15&&b<15})()`)
   await page.check('Crop confirmation still leaves recognition explicit and visible', visibleActions)
   assert.equal(requests.length, requestsBeforeReplacement)
   await page.shot('06-cropped-preview')
+  await page.ev(`(async()=>{const canvas=document.createElement('canvas');canvas.width=160;canvas.height=1000;const c=canvas.getContext('2d');c.fillStyle='navy';c.fillRect(0,0,160,1000);const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));const files=new DataTransfer();for(let i=0;i<2;i++)files.items.add(new File([blob],'long-'+i+'.png',{type:'image/png'}));const input=document.querySelector('[data-ai-file="album"]');input.files=files.files;input.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+  await page.until(`document.querySelector('section[aria-label="裁剪识别区域"] h3')?.textContent.includes('第 3 张') && !document.querySelector('dialog [role="status"]')`)
+  await page.click('[data-ai-actions] button', '使用此区域')
+  await page.until(`document.querySelector('section[aria-label="裁剪识别区域"] h3')?.textContent.includes('第 4 张') && !document.querySelector('dialog [role="status"]')`)
+  await page.click('[data-ai-actions] button', '使用此区域')
+  await page.until(`document.querySelectorAll('section[aria-label="待识别图片"] img').length===4 && !document.querySelector('dialog [role="status"]')`)
+  await page.check('Two long screenshots are cropped one after another without losing earlier images', `document.querySelector('[data-ai-content]').textContent.includes('已选择 4 / 4 张') && !document.querySelector('[data-ai-content]').textContent.includes('待裁剪')`)
+  assert.equal(requests.length, requestsBeforeReplacement)
+  await page.click('button[aria-label="移除第 4 张图片"]')
+  await page.click('button[aria-label="移除第 3 张图片"]')
   candidateOverride = { name: '照片商品', note: '可靠外观', priceText: '¥199', purchaseDate: 'invalid', purchasePlatform: {}, warnings: [] }
   await page.click('dialog button', '物品照片')
   await page.click('[data-ai-actions] button', '开始识别')
@@ -263,7 +314,7 @@ try {
   await page?.shot('failure').catch(() => {})
   throw error
 } finally {
-  await writeFile(`${OUT}/results.json`, JSON.stringify({ results, requests: requests.map(input => ({ mode: input.mode, imageLength: input.image.length, categories: input.categoryNames.length })), exceptions }, null, 2))
+  await writeFile(`${OUT}/results.json`, JSON.stringify({ results, requests: requests.map(input => ({ mode: input.mode, imageLengths: (input.images ?? [input.image]).map(image => image.length), categories: input.categoryNames.length })), exceptions }, null, 2))
   await browser.send('Target.disposeBrowserContext', { browserContextId })
   page?.ws.close(); browser.ws.close()
 }

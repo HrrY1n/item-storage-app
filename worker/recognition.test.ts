@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import worker from './index'
 import { createSqliteD1 } from './sqliteD1.testHarness'
-import { RECOGNITION_BODY_BYTES } from '../src/domain/recognition'
+import { RECOGNITION_BODY_BYTES, RECOGNITION_MAX_IMAGES } from '../src/domain/recognition'
 import { RECOGNITION_MODEL } from './recognition'
 
 const secret = 'recognition-test-secret-'.repeat(3)
 const image = 'data:image/jpeg;base64,/9j/' + 'A'.repeat(40)
+const secondImage = 'data:image/jpeg;base64,/9j/' + 'B'.repeat(40)
 const candidate = { name: '耳机', categoryName: '音频设备', note: '黑色', priceText: '199.90', purchaseDate: '2026-01-31', purchasePlatform: 'jd', warnings: [] }
 let tick = Date.now()
 beforeEach(() => { tick += 10000; vi.spyOn(Date, 'now').mockReturnValue(tick) })
@@ -45,6 +46,36 @@ describe('authenticated free-tier recognition endpoint', () => {
     expect((await call({ mode: 'order', image: 'https://example.com', categoryNames: [] })).status).toBe(400)
     expect((await call({ mode: 'execute', image, categoryNames: [] })).status).toBe(400)
     expect(run).not.toHaveBeenCalled()
+  })
+  it('validates the full image batch before spending quota', async () => {
+    const { call, run } = await fixture()
+    for (const body of [
+      { mode: 'order', images: [], categoryNames: [] },
+      { mode: 'order', images: [image, 'https://example.com'], categoryNames: [] },
+      { mode: 'order', images: Array(RECOGNITION_MAX_IMAGES + 1).fill(image), categoryNames: [] },
+      { mode: 'order', image, images: [secondImage], categoryNames: [] },
+    ]) expect((await call(body)).status).toBe(400)
+    expect(run).not.toHaveBeenCalled()
+  })
+  it('passes every image to one model call so details can be combined', async () => {
+    const { call, run, db } = await fixture()
+    const response = await call({ mode: 'order', images: [image, secondImage], categoryNames: ['音频设备'] })
+    expect(response.status).toBe(200)
+    expect(await payload(response)).toEqual({ candidate })
+    expect(run).toHaveBeenCalledTimes(1)
+    const messages = run.mock.calls[0]![1].messages as Array<{ content: Array<{ type: string; image_url?: { url: string } }> }>
+    expect(messages[1]!.content.filter(part => part.type === 'image_url')).toEqual([
+      { type: 'image_url', image_url: { url: image } },
+      { type: 'image_url', image_url: { url: secondImage } },
+    ])
+    expect(db.raw.prepare('SELECT COUNT(*) AS n FROM sync_records').get()).toMatchObject({ n: 0 })
+  })
+  it('accepts four images at the per-image size limit with the full category list', async () => {
+    const { call, run } = await fixture()
+    const maxImage = 'data:image/jpeg;base64,/9j/' + 'A'.repeat(546130) + '=='
+    const response = await call({ mode: 'order', images: Array(RECOGNITION_MAX_IMAGES).fill(maxImage), categoryNames: Array(100).fill('类别'.repeat(50)) })
+    expect(response.status).toBe(200)
+    expect(run).toHaveBeenCalledTimes(1)
   })
   it('uses only the fixed model and returns validated candidates without business writes', async () => {
     const { call, run, db } = await fixture()

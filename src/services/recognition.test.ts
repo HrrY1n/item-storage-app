@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { syncRepository } from '../db/repositories/syncRepository'
-import { prepareRecognitionImage, recognizeItemImage } from './recognition'
+import { prepareRecognitionImage, recognizeItemImages } from './recognition'
 
 const candidate = { name: '耳机', categoryName: null, note: null, priceText: '0', purchaseDate: '2026-01-15', purchasePlatform: 'jd', warnings: [] }
+const image = 'data:image/jpeg;base64,/9j/' + 'A'.repeat(40)
+const secondImage = 'data:image/jpeg;base64,/9j/' + 'B'.repeat(40)
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 function setup() {
@@ -17,36 +19,56 @@ function setup() {
 describe('recognition client transport', () => {
   it('uses pairing auth even when sync is paused, and validates success', async () => {
     const fetcher = setup()
-    expect(await recognizeItemImage('image', 'order', [], new AbortController().signal)).toEqual(candidate)
-    expect(fetcher).toHaveBeenCalledWith('/api/ai/recognize', expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer test-pairing-secret' }) }))
+    expect(await recognizeItemImages([image], 'order', [], new AbortController().signal)).toEqual(candidate)
+    expect(fetcher).toHaveBeenCalledWith('/api/ai/recognize', expect.objectContaining({
+      headers: expect.objectContaining({ Authorization: 'Bearer test-pairing-secret' }),
+      body: JSON.stringify({ image, mode: 'order', categoryNames: [] }),
+    }))
+  })
+  it('sends all selected images together in order, without retrying', async () => {
+    const fetcher = setup()
+    await expect(recognizeItemImages([image, secondImage], 'order', ['音频设备'], new AbortController().signal)).resolves.toEqual(candidate)
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    expect(fetcher).toHaveBeenCalledWith('/api/ai/recognize', expect.objectContaining({
+      body: JSON.stringify({ images: [image, secondImage], mode: 'order', categoryNames: ['音频设备'] }),
+    }))
+  })
+  it('rejects invalid batches before upload and explains an older single-image service', async () => {
+    const fetcher = setup()
+    for (const images of [[], [image, 'invalid'], Array(5).fill(image)]) {
+      await expect(recognizeItemImages(images, 'order', [], new AbortController().signal)).rejects.toThrow('图片格式')
+    }
+    expect(fetcher).not.toHaveBeenCalled()
+    fetcher.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'invalid-image' }), { status: 400 }))
+    await expect(recognizeItemImages([image, secondImage], 'order', [], new AbortController().signal)).rejects.toThrow('暂不支持多张图片')
   })
   it('never sends an image before pairing or while offline', async () => {
     const fetcher = setup()
     vi.spyOn(syncRepository, 'getState').mockResolvedValueOnce(null)
-    await expect(recognizeItemImage('image', 'photo', [], new AbortController().signal)).rejects.toThrow('配对')
+    await expect(recognizeItemImages([image], 'photo', [], new AbortController().signal)).rejects.toThrow('配对')
     vi.stubGlobal('navigator', { onLine: false })
-    await expect(recognizeItemImage('image', 'photo', [], new AbortController().signal)).rejects.toThrow('离线')
+    await expect(recognizeItemImages([image], 'photo', [], new AbortController().signal)).rejects.toThrow('离线')
     expect(fetcher).not.toHaveBeenCalled()
   })
   it('handles quota errors without a retry or provider fallback', async () => {
     const fetcher = setup()
     fetcher.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'ai-quota-exhausted' }), { status: 429 }))
-    await expect(recognizeItemImage('image', 'photo', [], new AbortController().signal)).rejects.toThrow('额度')
+    await expect(recognizeItemImages([image], 'photo', [], new AbortController().signal)).rejects.toThrow('额度')
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
   it('keeps usable fields with a warning, but rejects an empty result and HTML fallback', async () => {
     const fetcher = setup()
     fetcher.mockResolvedValueOnce(new Response(JSON.stringify({ candidate: { ...candidate, purchaseDate: '2026-02-30' } })))
-    await expect(recognizeItemImage('image', 'order', [], new AbortController().signal)).resolves.toMatchObject({ name: '耳机', priceText: '0', purchaseDate: null, warnings: [expect.stringContaining('购买日期')] })
+    await expect(recognizeItemImages([image], 'order', [], new AbortController().signal)).resolves.toMatchObject({ name: '耳机', priceText: '0', purchaseDate: null, warnings: [expect.stringContaining('购买日期')] })
     fetcher.mockResolvedValueOnce(new Response(JSON.stringify({ candidate: { priceText: '-1' } })))
-    await expect(recognizeItemImage('image', 'order', [], new AbortController().signal)).rejects.toThrow('可靠')
+    await expect(recognizeItemImages([image], 'order', [], new AbortController().signal)).rejects.toThrow('可靠')
     fetcher.mockResolvedValueOnce(new Response('<html>SPA fallback</html>'))
-    await expect(recognizeItemImage('image', 'order', [], new AbortController().signal)).rejects.toThrow('暂时不可用')
+    await expect(recognizeItemImages([image], 'order', [], new AbortController().signal)).rejects.toThrow('暂时不可用')
   })
   it('does not start an already-cancelled request', async () => {
     const fetcher = setup()
     const controller = new AbortController(); controller.abort()
-    await expect(recognizeItemImage('image', 'photo', [], controller.signal)).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(recognizeItemImages([image], 'photo', [], controller.signal)).rejects.toMatchObject({ name: 'AbortError' })
     expect(fetcher).not.toHaveBeenCalled()
   })
 })
