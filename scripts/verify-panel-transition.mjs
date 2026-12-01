@@ -154,6 +154,55 @@ try {
   const panel = '[data-sheet="detail"] .modal-sheet-panel'
   const grip = '[data-sheet="detail"] [data-sheet-grip]'
   const input = 'input[aria-label="物品名称"]'
+  const add = 'nav a[href="/items/new"]'
+  const backdrop = '[data-sheet="detail"] .modal-sheet-backdrop'
+  const trajectories = []
+  // 从原录屏的 34.90s（详情）、56.00s（新增）、53.90s（退回列表）读出的近似屏高占比。
+  const entry = [[0, 1], [25, .83], [60, .61], [100, .45], [155, .27], [240, .13], [350, .08]]
+  const exit = [[0, .075], [33, .18], [67, .38], [117, .65], [150, .77], [200, .90], [267, .97], [335, 1]]
+  async function tracePanel(scene, action, state, reference) {
+    // 在真实的 CSS transition 上定位时间，以便 CI 帧率变化时仍测量同一段行程。
+    const trace = await page.ev(`new Promise((resolve, reject) => {
+      const card = document.querySelector(${JSON.stringify(card)});
+      const original = card.getBoundingClientRect(), scroll = window.scrollY;
+      const onRun = event => {
+        const sheet = event.target;
+        if (!sheet.matches(${JSON.stringify(panel)}) || event.propertyName !== 'transform' ||
+          sheet.parentElement.dataset.state !== ${JSON.stringify(state)}) return;
+        document.removeEventListener('transitionrun', onRun, true);
+        clearTimeout(timeout);
+        try {
+          const motion = sheet.getAnimations().find(a => a.transitionProperty === 'transform');
+          motion.pause();
+          const samples = ${JSON.stringify(reference)}.map(([ms]) => {
+            motion.currentTime = ms;
+            const top = sheet.getBoundingClientRect().top / innerHeight;
+            const background = card.getBoundingClientRect();
+            return { ms, top, backgroundStable: card.isConnected && scroll === window.scrollY &&
+              Math.abs(original.x - background.x) < 1 && Math.abs(original.y - background.y) < 1 };
+          });
+          const duration = motion.effect.getTiming().duration;
+          motion.play();
+          resolve({samples, duration});
+        } catch (error) { reject(error); }
+      };
+      const timeout = setTimeout(() => {
+        document.removeEventListener('transitionrun', onRun, true);
+        reject(new Error('没有捕获到面板 transform 过渡'));
+      }, 3500);
+      document.addEventListener('transitionrun', onRun, true);
+      document.querySelector(${JSON.stringify(action)}).click();
+    })`)
+    assert.ok(Math.abs(trace.duration - (state === 'open' ? 430 : 340)) <= 20, scene + ' 时长')
+    for (const [i, sample] of trace.samples.entries()) {
+      assert.ok(Math.abs(sample.top - reference[i][1]) < .06,
+        `${scene} ${sample.ms}ms: y/H=${sample.top.toFixed(3)}，参考 ${reference[i][1]}`)
+      assert.ok(sample.backgroundStable, scene + ' 背景物品卡片移动')
+    }
+    trajectories.push({ scene, ...trace })
+    results.push(scene)
+    console.log(`PASS ${scene} ${trace.duration}ms，背景稳定`)
+  }
   const edit = async () => {
     await page.ev(`[...document.querySelectorAll('[data-item-detail] button')].find(button => button.textContent === '编辑物品').click()`)
     await page.until(`location.search === '?edit=1' && !!document.querySelector('${input}')`)
@@ -173,6 +222,15 @@ try {
     const point = await page.touchStart(grip)
     await page.touchMove(point, distance)
     await page.touchEnd(cancel)
+  }
+  await page.until(`!!document.querySelector('${card}')`)
+  for (const [label, link] of [['物品详情', card], ['新增物品', add]]) {
+    await tracePanel(label + '从底部进入', link, 'open', entry)
+    await page.until(`!!document.querySelector('dialog[aria-label="${label}"]') &&
+      Math.abs(document.querySelector('${panel}').getBoundingClientRect().top / innerHeight - .075) < .002 &&
+      document.querySelector('${panel}').getAnimations().length === 0`)
+    await tracePanel(label + '退出到列表', backdrop, 'closing', exit)
+    await page.until(`!document.querySelector('dialog[open]') && location.pathname === '/items' && document.body.style.overflow === ''`)
   }
   await open()
   await page.ev(`window.sheetNode.scrollTop = 150; window.startScroll = window.sheetNode.scrollTop; window.backgroundScroll = window.scrollY;`)
@@ -215,6 +273,12 @@ try {
 
   await page.send('Emulation.setEmulatedMedia', { features: [{ name:'prefers-reduced-motion', value:'reduce' }] })
   await page.send('Emulation.setDeviceMetricsOverride', { width:360, height:740, deviceScaleFactor:1, mobile:true })
+  await page.ev(`document.querySelector('${add}').click()`)
+  await page.until(`!!document.querySelector('dialog[aria-label="新增物品"] input[aria-label="物品名称"]')`)
+  await page.check('减少动态时新增直接就位', `document.querySelector('${panel}').getAnimations().length === 0 &&
+    Math.abs(document.querySelector('${panel}').getBoundingClientRect().top / innerHeight - .075) < .002`)
+  await page.ev(`document.querySelector('${backdrop}').click()`)
+  await page.until(`!document.querySelector('dialog[open]') && location.pathname === '/items'`)
   await open()
   await edit()
   await page.check('小屏减少动效时原位编辑无面板位移动画', `window.recordNode === document.querySelector('${record}') && window.sheetNode.getAnimations().length === 0 && window.recordNode.scrollWidth <= window.sheetNode.clientWidth`)
@@ -229,7 +293,7 @@ try {
   await page.shot('direct-edit')
   assert.equal(errors.length, 0, JSON.stringify(errors.slice(0,2)))
   console.log(`PASS ${results.length} panel-transition checks`)
-  await writeFile(`${OUT}/results.json`, JSON.stringify({ results, errors }, null, 2))
+  await writeFile(`${OUT}/results.json`, JSON.stringify({ results, trajectories, errors }, null, 2))
 } finally {
   await browser.send('Target.disposeBrowserContext', { browserContextId })
   browser.ws.close()

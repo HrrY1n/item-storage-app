@@ -3,6 +3,7 @@ import { ulid } from 'ulid'
 import type { Asset } from '../domain/types'
 
 type ImageMode = 'photo' | 'camera' | 'sticker'
+type HapticKind = 'selection' | 'success'
 interface DateOptions { value: string; min?: string; max?: string; label: string }
 interface PickedImage { base64: string; mime: string; width: number; height: number }
 const native = registerPlugin<{
@@ -10,10 +11,15 @@ const native = registerPlugin<{
   pickDate(input: DateOptions): Promise<{ value?: string }>
   qrCode(input: { text: string }): Promise<{ base64: string }>
   calendarEvent(input: { date: string; title: string }): Promise<{ saved: boolean }>
+  haptic(input: { kind: HapticKind }): Promise<void>
 }>('ItemTools')
 
 export function hasNativeItemTools(): boolean {
   return Capacitor.getPlatform() === 'ios' && Capacitor.isPluginAvailable('ItemTools')
+}
+
+export function playItemHaptic(kind: HapticKind): void {
+  if (hasNativeItemTools()) void native.haptic({ kind }).catch(() => {})
 }
 
 export async function pickNativeDate(options: DateOptions): Promise<string | null> {

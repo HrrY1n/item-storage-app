@@ -101,6 +101,16 @@ const seed = page => page.ev(`(async () => {
   return item.id;
 })()`)
 const item = (page, id) => page.ev(`import('/src/db/db.ts').then(({db}) => db.items.get(${JSON.stringify(id)}))`)
+const captureIosHaptics = page => page.send('Page.addScriptToEvaluateOnNewDocument', { source: `
+  window.CapacitorCustomPlatform = { name: 'ios' };
+  window.hapticEvents = [];
+  window.Capacitor = {
+    PluginHeaders: [{name:'ItemTools', methods:[{name:'haptic',rtype:'promise'}]}],
+    async nativePromise(plugin, method, input) {
+      if (plugin === 'ItemTools' && method === 'haptic') window.hapticEvents.push(input.kind);
+    }
+  };
+` })
 await mkdir(OUT, { recursive: true })
 const field = 'input[aria-label="物品名称"]'
 const amount = 'input[placeholder^="0.00"]'
@@ -127,6 +137,7 @@ try {
     return { directDetail:true, directEdit:true, returnToList:true, deleteWhileViewing:true, deleteWhileEditing:true }
   })
   await test('edit rejects invalid price and extra cost without changing stored amounts', async page => {
+    await captureIosHaptics(page)
     await page.nav('/settings'); const id = await seed(page)
     await page.nav('/items/' + id + '/edit')
     await page.wait(`document.querySelector(${JSON.stringify(field)})?.value === '审计夹具'`, 'edit item')
@@ -143,10 +154,12 @@ try {
     await page.click('保存', 'header button')
     await page.wait(`document.body.innerText.includes('附加花费格式不正确')`, 'extra error')
     assert((await item(page, id)).purchasePriceCents === 12345)
+    assert.deepEqual(await page.ev('window.hapticEvents'), [])
     await page.fill('[data-test-extra]', '0')
     await page.click('保存', 'header button')
     await page.wait(`!location.pathname.endsWith('/edit')`, 'valid save')
     const saved = await item(page, id)
+    assert.deepEqual(await page.ev('window.hapticEvents'), ['success'])
     assert.equal(saved.purchasePriceCents, 50); assert.equal(saved.additionalCostCents, 0)
     return { invalidPriceBlocked:3, invalidExtraBlocked:true, savedPriceCents:50, savedExtraCents:0 }
   })
@@ -307,7 +320,16 @@ try {
     return { invalidAmountCountsAsDraft:true, continuePreservesAmount:true, directNewReturnsToList:true }
   })
   await test('iPhone entry keeps cover and inventory drafts until saved back to the list', async page => {
-    await page.nav('/items')
+    await captureIosHaptics(page)
+    await page.nav('/')
+    await page.click('列表', 'nav .nav-links a')
+    await page.wait(`location.pathname === '/items' && window.hapticEvents.length === 1`, 'selection feedback')
+    await page.ev('history.back()')
+    await page.wait(`location.pathname === '/'`, 'back to overview')
+    await page.ev('history.forward()')
+    await page.wait(`location.pathname === '/items'`, 'forward to list')
+    await page.click('列表', 'nav .nav-links a')
+    assert.deepEqual(await page.ev('window.hapticEvents'), ['selection'])
     await page.ev(`document.querySelector('a[aria-label="新增物品"]').click()`)
     await page.wait(`!!document.querySelector('input[aria-label="物品名称"]')`, 'creation form')
     await page.fill(field, '测试用耳机')
@@ -325,8 +347,10 @@ try {
     assert.equal(await page.ev(`!!document.querySelector('button[aria-label="选择存放容器"]')`), false)
     const drafts = await page.ev(`import('/src/db/db.ts').then(async ({db}) => [await db.items.count(), await db.assets.where('kind').equals('from_photo').count()])`)
     assert.deepEqual(drafts, [0, 0])
+    assert.deepEqual(await page.ev('window.hapticEvents'), ['selection'])
     await page.click('保存', 'header button')
     await page.wait(`location.pathname === '/items' && document.body.innerText.includes('测试用耳机')`, 'saved item list')
+    assert.deepEqual(await page.ev('window.hapticEvents'), ['selection', 'success'])
     const saved = await page.ev(`import('/src/db/db.ts').then(async ({db}) => {
       const [row] = await db.items.toArray()
       return {quantity:row.quantity, price:row.purchasePriceCents, totalMode:row.purchasePriceIsTotal, rating:row.wishRating,

@@ -1,4 +1,4 @@
-import { Link, NavLink, useLocation } from 'react-router'
+import { Link, matchPath, NavLink, useLocation } from 'react-router'
 
 /** 概览：仪表盘式图形（一条趋势线 + 坐标基线），形状与其他三个 tab 明显不同 */
 function OverviewIcon({ active }: { active: boolean }) {
@@ -69,6 +69,7 @@ export default function BottomNav() {
               key={to}
               to={to}
               end={end}
+              state={matchPath({ path: to, end }, location.pathname) ? undefined : { tabPressFrom: location.key }}
               className="nav-link group"
             >
               {({ isActive }) => (

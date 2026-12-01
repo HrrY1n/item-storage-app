@@ -20,7 +20,7 @@ import DetailDraftGuard from '../components/DetailDraftGuard'
 import { DetailPurchaseFields, DetailTagFields, editInput } from '../components/DetailEditFields'
 import ItemMediaEditor, { useDraftMedia } from '../components/ItemMediaEditor'
 import AiRecognitionSheet from '../components/AiRecognitionSheet'
-import { hasNativeItemTools } from '../services/itemMedia'
+import { hasNativeItemTools, playItemHaptic } from '../services/itemMedia'
 import ModalSheet from '../components/ModalSheet'
 import PageHeader from '../components/PageHeader'
 import TagChip from '../components/TagChip'
@@ -162,6 +162,7 @@ function ItemRecord({ item, categories, tags, tagIds, assetMap, panel, active, e
       const message = validateDetailDraft(merged)
       if (message) throw new Error(message)
       await itemRepository.update(item.id, buildDetailInput(latest, merged, pendingAssets))
+      playItemHaptic('success')
       committed.current = true
       show('已保存')
       onRead()

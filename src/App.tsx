@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { createBrowserRouter, Navigate, Outlet, Route, Routes, useLocation, type Location } from 'react-router'
+import { createBrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigationType, type Location } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { itemPanelBackground } from './features/ui/itemPanelRouting'
 import { AssetUrlContext, useLibraryAssetUrls } from './features/data/hooks'
 import { initializeLocalData } from './db/initialize'
 import { requestPersistentStorage } from './services/pwa'
+import { playItemHaptic } from './services/itemMedia'
 import BottomNav from './components/BottomNav'
 import UpdateBanner from './components/UpdateBanner'
 import { PwaUpdateProvider } from './features/pwa/PwaUpdateContext'
@@ -84,6 +85,15 @@ function Layout() {
 /** 启动闸：先完成首次 seed 与预置图标同步，再渲染应用 */
 function Boot() {
   const location = useLocation()
+  const navigationType = useNavigationType()
+  const previousKey = useRef(location.key)
+  useEffect(() => {
+    // 读取真实路由提交，背景面板的 Routes 有自己独立的 location。
+    if (navigationType === 'PUSH' && location.state?.tabPressFrom === previousKey.current && location.key !== previousKey.current) {
+      playItemHaptic('selection')
+    }
+    previousKey.current = location.key
+  }, [location, navigationType])
   const background = itemPanelBackground(location)
   const [exitingPanel, setExitingPanel] = useState<Location>()
   const panelLocation = background ? location : exitingPanel

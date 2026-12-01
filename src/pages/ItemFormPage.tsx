@@ -41,6 +41,7 @@ import DateField from '../components/DateField'
 import WarrantyInput from '../components/WarrantyInput'
 import { DEFAULT_WARRANTY_MONTHS, validateWarranty, warrantyDate, type WarrantySelection } from '../domain/warranty'
 import { useUpdateGuard } from '../features/pwa/PwaUpdateContext'
+import { playItemHaptic } from '../services/itemMedia'
 
 /**
  * 分组容器：与详情页 GroupCard 同一套语言（surface 卡 + label + inner cells）。
@@ -339,6 +340,7 @@ export default function ItemFormPage() {
     }
     try {
       const saved = await itemRepository.create(input)
+      playItemHaptic('success')
       requestListReveal(saved.id)
       committed.current = true
       const background = itemPanelBackground(location)

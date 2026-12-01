@@ -5,6 +5,7 @@ import EventKit
 import EventKitUI
 import ImageIO
 import PhotosUI
+import SwiftUI
 import UIKit
 import Vision
 
@@ -20,13 +21,31 @@ final class ItemToolsPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewController
                              UIAdaptivePresentationControllerDelegate, EKEventEditViewDelegate {
     let identifier = "ItemToolsPlugin"
     let jsName = "ItemTools"
-    let pluginMethods: [CAPPluginMethod] = ["pickImage", "pickDate", "qrCode", "calendarEvent"].map {
+    let pluginMethods: [CAPPluginMethod] = ["pickImage", "pickDate", "qrCode", "calendarEvent", "haptic"].map {
         CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
+    }
+    @MainActor private lazy var selectionFeedback: UISelectionFeedbackGenerator = {
+        if #available(iOS 17.5, *), let view = bridge?.viewController?.view { return .init(view: view) }
+        return .init()
+    }()
+    @MainActor private lazy var notificationFeedback: UINotificationFeedbackGenerator = {
+        if #available(iOS 17.5, *), let view = bridge?.viewController?.view { return .init(view: view) }
+        return .init()
+    }()
+
+    @objc func haptic(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            switch call.getString("kind") {
+            case "selection": self.selectionFeedback.selectionChanged()
+            case "success": self.notificationFeedback.notificationOccurred(.success)
+            default: call.reject("不支持的触觉反馈"); return
+            }
+            call.resolve()
+        }
     }
     private var pending: CAPPluginCall?
     private var sticker = false
     private var scanning = false
-    private var dateWheel: UIDatePicker?
     private var eventStore: EKEventStore?
 
     private func begin(_ call: CAPPluginCall) -> UIViewController? {
@@ -41,7 +60,6 @@ final class ItemToolsPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewController
     private func finish(_ result: [String: Any] = [:]) {
         let call = pending
         pending = nil
-        dateWheel = nil
         eventStore = nil
         call?.resolve(result)
     }
@@ -183,52 +201,34 @@ final class ItemToolsPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewController
     }
 
     @objc func pickDate(_ call: CAPPluginCall) {
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [self] in
             guard let host = self.begin(call) else { return }
-            let picker = UIDatePicker()
             let format = self.dayFormatter()
-            picker.datePickerMode = .date
-            picker.preferredDatePickerStyle = .wheels
-            picker.locale = Locale(identifier: "zh_CN")
-            picker.calendar = Calendar(identifier: .gregorian)
-            picker.minimumDate = call.getString("min").flatMap(format.date(from:))
-            picker.maximumDate = call.getString("max").flatMap(format.date(from:))
-            let initial = format.date(from: call.getString("value") ?? "") ?? Date()
-            picker.date = min(max(initial, picker.minimumDate ?? .distantPast), picker.maximumDate ?? .distantFuture)
-            let controller = UIViewController()
-            controller.view.backgroundColor = .systemBackground
-            controller.title = call.getString("label")
-            controller.navigationItem.leftBarButtonItem = UIBarButtonItem(title: "取消", style: .plain, target: self, action: #selector(self.cancelDate))
-            controller.navigationItem.rightBarButtonItem = UIBarButtonItem(title: "完成", style: .done, target: self, action: #selector(self.confirmDate))
-            let clear = UIButton(type: .system)
-            clear.setTitle("清除日期", for: .normal)
-            clear.isHidden = call.getString("value")?.isEmpty != false
-            clear.addTarget(self, action: #selector(self.clearDate), for: .touchUpInside)
-            let stack = UIStackView(arrangedSubviews: [picker, clear])
-            stack.axis = .vertical
-            stack.translatesAutoresizingMaskIntoConstraints = false
-            controller.view.addSubview(stack)
-            NSLayoutConstraint.activate([stack.topAnchor.constraint(equalTo: controller.view.safeAreaLayoutGuide.topAnchor),
-                stack.leadingAnchor.constraint(equalTo: controller.view.leadingAnchor), stack.trailingAnchor.constraint(equalTo: controller.view.trailingAnchor)])
-            self.dateWheel = picker
-            let nav = UINavigationController(rootViewController: controller)
-            nav.modalPresentationStyle = .pageSheet
-            if #available(iOS 16, *) {
-                nav.sheetPresentationController?.detents = [.custom { _ in 310 }]
-            } else { nav.sheetPresentationController?.detents = [.medium()] }
-            nav.sheetPresentationController?.prefersGrabberVisible = true
-            host.present(nav, animated: true)
-            nav.presentationController?.delegate = self
-        }
-    }
+            let value = call.getString("value") ?? ""
+            let minimum = call.getString("min").flatMap(format.date(from:)) ?? Date.distantPast
+            let maximum = call.getString("max").flatMap(format.date(from:)) ?? Date.distantFuture
+            guard minimum <= maximum else { self.fail("日期范围无效"); return }
+            let selection = min(max(format.date(from: value) ?? Date(), minimum), maximum)
 
-    @objc private func cancelDate() { dismissDate([:]) }
-    @objc private func clearDate() { dismissDate(["value": ""]) }
-    @objc private func confirmDate() {
-        if let picker = dateWheel { dismissDate(["value": dayFormatter().string(from: picker.date)]) }
-    }
-    private func dismissDate(_ result: [String: Any]) {
-        bridge?.viewController?.dismiss(animated: true) { self.finish(result) }
+            let complete: ([String: Any]) -> Void = { [weak self, weak host] result in
+                guard let self, self.pending === call, let sheet = host?.presentedViewController,
+                      !sheet.isBeingDismissed else { return }
+                sheet.dismiss(animated: !UIAccessibility.isReduceMotionEnabled) { self.finish(result) }
+            }
+            let picker = ItemDateSheet(title: call.getString("label") ?? "选择日期", selection: selection,
+                                       range: minimum...maximum, canClear: !value.isEmpty,
+                                       cancel: { complete([:]) }, clear: { complete(["value": ""]) },
+                                       confirm: { complete(["value": format.string(from: $0)]) })
+            let controller = UIHostingController(rootView: picker)
+            controller.modalPresentationStyle = .pageSheet
+            controller.sheetPresentationController?.detents = [.medium(), .large()]
+            if host.traitCollection.preferredContentSizeCategory.isAccessibilityCategory {
+                controller.sheetPresentationController?.selectedDetentIdentifier = .large
+            }
+            controller.sheetPresentationController?.prefersGrabberVisible = true
+            host.present(controller, animated: !UIAccessibility.isReduceMotionEnabled)
+            controller.presentationController?.delegate = self
+        }
     }
 
     @objc func qrCode(_ call: CAPPluginCall) {
@@ -275,5 +275,63 @@ final class ItemToolsPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewController
 
     func eventEditViewController(_ controller: EKEventEditViewController, didCompleteWith action: EKEventEditViewAction) {
         controller.dismiss(animated: true) { self.finish(["saved": action == .saved]) }
+    }
+}
+
+private struct ItemDateSheet: View {
+    let title: String
+    @State var selection: Date
+    let range: ClosedRange<Date>
+    let canClear: Bool
+    let cancel: () -> Void
+    let clear: () -> Void
+    let confirm: (Date) -> Void
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                Text(title)
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                DatePicker(title, selection: $selection, in: range, displayedComponents: .date)
+                    .labelsHidden()
+                    .datePickerStyle(.wheel)
+                    .environment(\.calendar, Calendar(identifier: .gregorian))
+                    .environment(\.locale, Locale(identifier: "zh_CN"))
+                if canClear {
+                    Button("清除日期", action: clear)
+                        .frame(minHeight: 44)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 24)
+            .frame(maxWidth: .infinity)
+        }
+        .safeAreaInset(edge: .bottom) {
+            Group {
+                if typeSize.isAccessibilitySize {
+                    VStack(spacing: 12) { actions }
+                } else {
+                    HStack(spacing: 12) { actions }
+                }
+            }
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+            .background(Color(uiColor: .systemBackground))
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        let cancelButton = Button("取消", role: .cancel, action: cancel)
+        let confirmButton = Button("确定") { confirm(selection) }
+        if #available(iOS 26.0, *), !reduceTransparency {
+            cancelButton.buttonStyle(.glass).controlSize(.large)
+            confirmButton.buttonStyle(.glassProminent).controlSize(.large)
+        } else {
+            cancelButton.buttonStyle(.bordered).controlSize(.large)
+            confirmButton.buttonStyle(.borderedProminent).controlSize(.large)
+        }
     }
 }
