@@ -3,7 +3,8 @@ import type { Category, PurchasePlatform } from './types'
 
 export type RecognitionMode = 'photo' | 'order'
 export const RECOGNITION_IMAGE_BYTES = 400 * 1024
-export const RECOGNITION_BODY_BYTES = 560 * 1024
+export const RECOGNITION_MAX_IMAGES = 4
+export const RECOGNITION_BODY_BYTES = RECOGNITION_MAX_IMAGES * 560 * 1024
 export const RECOGNITION_FIELDS = ['name', 'categoryName', 'note', 'priceText', 'purchaseDate', 'purchasePlatform'] as const
 export type RecognitionField = typeof RECOGNITION_FIELDS[number]
 export const RECOGNITION_LABELS: Record<RecognitionField, string> = {

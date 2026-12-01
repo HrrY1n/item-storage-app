@@ -276,6 +276,10 @@
      固定视口偏移保证起点与内容高度变化解耦，桌面端也不会残留可见缝隙。 */
   .modal-sheet[data-state='closing'] .modal-sheet-panel { transform: translateY(100dvh); }
 .modal-sheet[data-state='closing'] .modal-sheet-backdrop { opacity: 0; }
+  /* 关闭首帧立即摘除背景模糊：backdrop-filter 随 opacity 逐帧淡出会迫使 iOS
+     对整页内容做连续重采样，列表卡片在真机上出现可见抖动。2px 模糊的质感
+     保留给静止展示，退出时只淡出颜色。 */
+  .modal-sheet[data-state='closing'] .modal-sheet-backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
   .modal-sheet[data-state='pending'] .modal-sheet-panel { transform: translateY(100dvh); }
 .modal-sheet[data-state='pending'] .modal-sheet-backdrop { opacity: 0; }
 .modal-sheet[data-ready='false'] .modal-sheet-panel { opacity: 0; }
@@ -494,7 +498,85 @@
   background: linear-gradient(135deg, #21242c, #343841);
 }
 .form-identity { position: relative; min-height: 164px; margin-top: 18px; padding: 68px 20px 22px; border-radius: 24px; background: linear-gradient(130deg, #23262e, #343841); color: #fff; }
-.form-name { color: #fff; caret-color: #9cc8ff; }
+/* 物品名称：带可见边框的输入框 + 浮动标签。
+   空态标签居中留在框内（看得见"这里能输入"），聚焦或有内容后缩小上移到框上方并常驻。
+   标签用 :placeholder-shown 判定，不依赖额外状态；placeholder 仅为一个空格。 */
+.form-name-field {
+  position: relative;
+  border: 1px solid rgba(255, 255, 255, .18);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, .06);
+}
+.form-name-field:focus-within {
+  border-color: rgba(255, 255, 255, .58);
+  background: rgba(255, 255, 255, .10);
+  /* 深色卡上用浅色焦点环：全局深色焦点环在这个背景上不可见。 */
+  outline: 2px solid rgba(255, 255, 255, .7);
+  outline-offset: 2px;
+}
+.form-name {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 23px 14px 9px;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: #fff;
+  caret-color: #9cc8ff;
+}
+.form-name::placeholder { color: transparent; }
+.form-name:focus-visible { outline: none; }
+.form-name-label {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 0 6px;
+  white-space: nowrap;
+  font-size: 16px;
+  line-height: 1.2;
+  color: rgba(255, 255, 255, .66);
+  pointer-events: none;
+}
+/* 缺口式浮动标签：收起后骑在边框上，::before 用卡片同色盖掉身后那段边框，
+   形成"边框在文字处断开"的效果（参考 Material outlined 输入框）。
+   #262931 是卡片渐变在该位置的取样色，避免接缝。 */
+.form-name-label::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: calc(50% + 1px);
+  background: #262931;
+  /* 定位伪元素默认画在文字之上；压到文字下方（标签的 transform 已形成
+     层叠上下文，不会掉到字段背景之下）。 */
+  z-index: -1;
+  opacity: 0;
+}
+.form-name:focus + .form-name-label,
+.form-name:not(:placeholder-shown) + .form-name-label {
+  top: 0;
+  transform: translateY(-50%);
+  font-size: 11px;
+  letter-spacing: .04em;
+  color: rgba(255, 255, 255, .74);
+}
+.form-name:focus + .form-name-label::before,
+.form-name:not(:placeholder-shown) + .form-name-label::before {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .form-name-field { transition: border-color 160ms ease, background-color 160ms ease; }
+  .form-name-label {
+    transition: top 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      font-size 180ms cubic-bezier(0.22, 1, 0.36, 1), color 160ms ease;
+  }
+  .form-name-label::before { transition: opacity 160ms ease; }
+}
 .form-cover { position: absolute; top: -20px; left: 18px; width: 72px; height: 72px; border-radius: 22px; padding: 5px; background: #30343f; box-shadow: 0 3px 12px rgba(0,0,0,.12); }
 .form-cover-edit { position: absolute; bottom: -4px; right: -5px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--color-surface); color: var(--color-ink-primary); border: 1px solid var(--color-line); font-size: 14px; }
 .form-field-button { min-width: 0; min-height: 88px; border: 1px solid var(--color-line); border-radius: 18px; background: var(--color-surface); padding: 16px; text-align: left; }

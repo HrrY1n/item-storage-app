@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Category } from '../domain/types'
-import { matchRecognitionCategory, RECOGNITION_FIELDS, RECOGNITION_LABELS, validateRecognitionCandidate, type RecognitionCandidate, type RecognitionField, type RecognitionMode } from '../domain/recognition'
+import { matchRecognitionCategory, RECOGNITION_FIELDS, RECOGNITION_LABELS, RECOGNITION_MAX_IMAGES, validateRecognitionCandidate, type RecognitionCandidate, type RecognitionField, type RecognitionMode } from '../domain/recognition'
 import { platformLabel, PURCHASE_PLATFORMS, todayString } from '../domain/purchase'
-import { prepareRecognitionImage, recognizeItemImage } from '../services/recognition'
+import { prepareRecognitionImage, recognizeItemImages } from '../services/recognition'
 import DateField from './DateField'
 import ModalSheet from './ModalSheet'
+
+type SelectedImage = { id: number; file: File; image: string; original: string; width: number; height: number; cropped: boolean }
 
 export default function AiRecognitionSheet({ open, onClose, categories, current, allowPurchaseInfo, onApply }: {
   open: boolean
@@ -15,16 +17,15 @@ export default function AiRecognitionSheet({ open, onClose, categories, current,
   onApply: (values: Partial<RecognitionCandidate>) => void
 }) {
   const [mode, setMode] = useState<RecognitionMode>('photo')
-  const [image, setImage] = useState<string | null>(null)
-  const [source, setSource] = useState<{ file: File; image: string; width: number; height: number } | null>(null)
+  const [images, setImages] = useState<SelectedImage[]>([])
   const [crop, setCrop] = useState({ top: 0, bottom: 100 })
-  const [cropOpen, setCropOpen] = useState(false)
-  const [cropped, setCropped] = useState(false)
+  const [cropId, setCropId] = useState<number | null>(null)
   const [candidate, setCandidate] = useState<RecognitionCandidate | null>(null)
   const [selected, setSelected] = useState<RecognitionField[]>([])
   const [busy, setBusy] = useState<'preparing' | 'recognizing' | null>(null)
   const [error, setError] = useState('')
   const generation = useRef(0)
+  const imageId = useRef(0)
   const controller = useRef<AbortController | null>(null)
   const cameraInput = useRef<HTMLInputElement>(null)
   const albumInput = useRef<HTMLInputElement>(null)
@@ -32,7 +33,9 @@ export default function AiRecognitionSheet({ open, onClose, categories, current,
   const cropHeading = useRef<HTMLHeadingElement>(null)
   const errorMessage = useRef<HTMLParagraphElement>(null)
   const hasCandidate = !!candidate
-  const needsCrop = !!source && source.height > source.width * 3.5 && !cropped
+  const source = images.find(image => image.id === cropId)
+  const cropOpen = !!source
+  const needsCrop = images.find(image => image.height > image.width * 3.5 && !image.cropped)
   const availableCategories = categories.filter(category => category.deletedAt === null
     && !categories.some(child => child.deletedAt === null && child.parentId === category.id)
     && !!matchRecognitionCategory(category.name, categories))
@@ -64,36 +67,74 @@ export default function AiRecognitionSheet({ open, onClose, categories, current,
     errorMessage.current?.scrollIntoView({ block: 'nearest' })
   }, [error])
 
-  const chooseFile = async (file?: File, region?: typeof crop) => {
-    if (!file) return
+  const startCrop = (image: SelectedImage) => {
+    setCrop({ top: 0, bottom: Math.min(100, Math.max(1, Math.round(image.width * 2.5 / image.height * 100))) })
+    setCropId(image.id)
+    setError('')
+  }
+  const chooseFiles = async (files: File[]) => {
+    if (!files.length) return
+    if (images.length + files.length > RECOGNITION_MAX_IMAGES) {
+      setError(`最多选择 ${RECOGNITION_MAX_IMAGES} 张图片，已选择的图片会保留。`)
+      return
+    }
     cancel()
     const run = ++generation.current
-    setImage(null); setCandidate(null); setSelected([]); setError(''); setBusy('preparing')
-    if (!region) { setSource(null); setCropOpen(false); setCropped(false) }
+    setError(''); setBusy('preparing')
+    const added: SelectedImage[] = []
+    const errors: string[] = []
     try {
-      const prepared = await prepareRecognitionImage(file, region)
-      if (run !== generation.current) return
-      if (region && prepared.height > prepared.width * 3.5) throw new Error('选区仍然过长，请缩小到商品名称、实付金额和日期所在的区域。')
-      setImage(prepared.image)
-      if (!region) {
-        setSource({ file, ...prepared })
-        setCrop({ top: 0, bottom: Math.min(100, Math.max(1, Math.round(prepared.width * 2.5 / prepared.height * 100))) })
+      for (const [index, file] of files.entries()) {
+        try {
+          const prepared = await prepareRecognitionImage(file)
+          if (run !== generation.current) return
+          added.push({ id: ++imageId.current, file, ...prepared, original: prepared.image, cropped: false })
+        } catch (error) {
+          if (run !== generation.current) return
+          errors.push(`第 ${index + 1} 张：${error instanceof Error ? error.message : '无法读取图片。'}`)
+        }
       }
-      setCropped(!!region)
-      setCropOpen(!region && prepared.height > prepared.width * 3.5)
-    } catch (error) {
-      if (run === generation.current) setError(error instanceof Error ? error.message : '无法读取图片。')
+      if (run !== generation.current) return
+      if (added.length) {
+        setImages(previous => [...previous, ...added])
+        setCandidate(null); setSelected([])
+        const longImage = added.find(image => image.height > image.width * 3.5)
+        if (longImage) startCrop(longImage)
+      }
+      if (errors.length) setError(errors.join(' '))
     } finally { if (run === generation.current) setBusy(null) }
   }
+  const useCrop = async () => {
+    if (!source) return
+    const run = ++generation.current
+    setError(''); setBusy('preparing')
+    try {
+      const prepared = await prepareRecognitionImage(source.file, crop)
+      if (run !== generation.current) return
+      if (prepared.height > prepared.width * 3.5) throw new Error('选区仍然过长，请缩小到商品名称、实付金额和日期所在的区域。')
+      setImages(previous => previous.map(image => image.id === source.id ? { ...image, image: prepared.image, cropped: true } : image))
+      setCandidate(null); setSelected([])
+      const next = images.find(image => image.id !== source.id && image.height > image.width * 3.5 && !image.cropped)
+      if (next) startCrop(next)
+      else setCropId(null)
+    } catch (error) {
+      if (run === generation.current) setError(error instanceof Error ? error.message : '无法裁剪图片。')
+    } finally { if (run === generation.current) setBusy(null) }
+  }
+  const removeImage = (id: number) => {
+    setImages(previous => previous.filter(image => image.id !== id))
+    if (cropId === id) setCropId(null)
+    setCandidate(null); setSelected([]); setError('')
+  }
   const recognize = async () => {
-    if (!image || busy || needsCrop || cropOpen) return
+    if (!images.length || busy || needsCrop || cropOpen) return
     const run = ++generation.current
     const request = new AbortController()
     controller.current = request
     setCandidate(null); setSelected([]); setError(''); setBusy('recognizing')
     try {
       const names = [...new Set(availableCategories.map(category => category.name))].slice(0, 100)
-      const result = await recognizeItemImage(image, mode, names, request.signal)
+      const result = await recognizeItemImages(images.map(image => image.image), mode, names, request.signal)
       if (run !== generation.current) return
       setCandidate(result)
       setSelected(fields.filter(field => result[field] !== null && !current[field]
@@ -122,14 +163,14 @@ export default function AiRecognitionSheet({ open, onClose, categories, current,
     } catch { setError('请先勾选有效内容，也可以关闭识别并在表单中手动填写。') }
   }
 
-  return <ModalSheet open={open} variant="picker" size={source || busy === 'preparing' ? 'tall' : 'content'} label="AI 辅助录入" onClose={close}
-    onExited={() => { setImage(null); setSource(null); setCandidate(null); setSelected([]); setError(''); setCropOpen(false); setMode('photo') }}>
+  return <ModalSheet open={open} variant="picker" size={images.length || busy === 'preparing' ? 'tall' : 'content'} label="AI 辅助录入" onClose={close}
+    onExited={() => { setImages([]); setCropId(null); setCandidate(null); setSelected([]); setError(''); setMode('photo') }}>
     <header className="flex shrink-0 items-center justify-between px-5 py-3">
       <h2 className="text-section text-ink-primary">AI 辅助录入</h2>
       <button data-modal-autofocus type="button" onClick={close} aria-label="关闭 AI 识别" className="h-11 rounded-control px-3 text-secondary text-ink-secondary">关闭</button>
     </header>
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-4" data-ai-content>
-      <p className="text-secondary leading-relaxed text-ink-tertiary">先选择图片类型，识别后核对。填入表单后仍需点击保存。</p>
+      <p className="text-secondary leading-relaxed text-ink-tertiary">可多选或继续添加最多 {RECOGNITION_MAX_IMAGES} 张同一物品的图片。识别后请核对，填入表单后仍需保存。</p>
       <div className="mt-4 flex gap-2" role="group" aria-label="识别模式">
         {(['photo', 'order'] as const).map(value => <button key={value} type="button" aria-pressed={mode === value} disabled={!!busy}
           onClick={() => { setMode(value); setCandidate(null); setSelected([]); setError('') }}
@@ -138,22 +179,23 @@ export default function AiRecognitionSheet({ open, onClose, categories, current,
         </button>)}
       </div>
       <p className="mt-2 text-caption leading-relaxed text-ink-tertiary">{mode === 'photo'
-        ? '拍摄物品或选择实物照片，识别名称、分类和外观；不会估算购买价格和日期。'
-        : '导入订单截图，提取单件商品、实付金额、完整购买日期和平台。长截图请先裁剪。'}{!allowPurchaseInfo && '心愿物品仅填入名称、分类和备注。'}</p>
+        ? '拍摄或选择实物照片，识别名称、分类和外观；如需识别支付金额，请切换到订单截图。'
+        : '可一起导入商品配置和支付截图，提取规格、实付金额、完整购买日期和平台。长截图请先裁剪。'}{!allowPurchaseInfo && '心愿物品仅填入名称、分类和备注。'}</p>
+      <p className="mt-2 text-caption leading-relaxed text-ink-tertiary">点击开始后才将所选图片与分类名称发送至 Cloudflare AI；应用不保存原图，识别会消耗免费额度。</p>
       <input ref={cameraInput} type="file" accept="image/*" capture="environment" className="hidden" data-ai-file="camera"
-        onChange={event => { if (event.target.files?.[0]) setMode('photo'); void chooseFile(event.target.files?.[0]); event.target.value = '' }} />
-      <input ref={albumInput} type="file" accept="image/*" className="hidden" data-ai-file="album"
-        onChange={event => { void chooseFile(event.target.files?.[0]); event.target.value = '' }} />
+        onChange={event => { void chooseFiles(Array.from(event.target.files ?? [])); event.target.value = '' }} />
+      <input ref={albumInput} type="file" accept="image/*" multiple className="hidden" data-ai-file="album"
+        onChange={event => { void chooseFiles(Array.from(event.target.files ?? [])); event.target.value = '' }} />
       <div className="mt-4 flex gap-2">
-        <button type="button" disabled={!!busy} onClick={() => cameraInput.current?.click()} className="min-h-11 flex-1 rounded-control border border-line bg-surface px-3 text-secondary text-ink-primary disabled:opacity-40">拍照</button>
-        <button type="button" disabled={!!busy} onClick={() => albumInput.current?.click()} className="min-h-11 flex-1 rounded-control border border-line bg-surface px-3 text-secondary text-ink-primary disabled:opacity-40">{mode === 'photo' ? '选择物品照片' : '导入订单截图'}</button>
+        <button type="button" disabled={!!busy || cropOpen || images.length >= RECOGNITION_MAX_IMAGES} onClick={() => cameraInput.current?.click()} className="min-h-11 flex-1 rounded-control border border-line bg-surface px-3 text-secondary text-ink-primary disabled:opacity-40">拍照</button>
+        <button type="button" disabled={!!busy || cropOpen || images.length >= RECOGNITION_MAX_IMAGES} onClick={() => albumInput.current?.click()} className="min-h-11 flex-1 rounded-control border border-line bg-surface px-3 text-secondary text-ink-primary disabled:opacity-40">{images.length ? '继续添加图片' : mode === 'photo' ? '选择物品照片' : '导入订单截图'}</button>
       </div>
       {cropOpen && source ? <section className="mt-4 rounded-card border border-line bg-surface p-3" aria-label="裁剪识别区域">
-        <h3 ref={cropHeading} tabIndex={-1} className="text-item text-ink-primary outline-none">裁剪识别区域</h3>
+        <h3 ref={cropHeading} tabIndex={-1} className="text-item text-ink-primary outline-none">裁剪识别区域 · 第 {images.findIndex(image => image.id === source.id) + 1} 张</h3>
         <p className="mt-1 text-caption leading-relaxed text-ink-tertiary">移动上下边界，保留需要识别的商品区域。裁剪在本机完成，确认前不会上传。</p>
         <div className="mt-3 flex items-center gap-5">
           <div className="relative shrink-0">
-            <img src={source.image} alt="裁剪区域预览" className="max-h-40 max-w-24 object-contain" />
+            <img src={source.original} alt="裁剪区域预览" className="max-h-40 max-w-24 object-contain" />
             <div className="pointer-events-none absolute inset-x-0 top-0 bg-overlay" style={{ height: `${crop.top}%` }} />
             <div className="pointer-events-none absolute inset-x-0 border-2 border-accent" style={{ top: `${crop.top}%`, bottom: `${100 - crop.bottom}%` }} />
             <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-overlay" style={{ height: `${100 - crop.bottom}%` }} />
@@ -169,13 +211,20 @@ export default function AiRecognitionSheet({ open, onClose, categories, current,
             </label>
           </div>
         </div>
-      </section> : image && <>
-        <img src={image} alt="待识别图片预览" className="mt-4 max-h-52 w-full rounded-card border border-line bg-surface object-contain" />
-        <button type="button" disabled={!!busy} onClick={() => { setCropOpen(true); setCandidate(null); setSelected([]); setError('') }}
-          className="mt-2 min-h-11 w-full rounded-control border border-line px-3 text-secondary text-accent disabled:opacity-40">裁剪识别区域</button>
-      </>}
+      </section> : images.length > 0 && <section className="mt-4" aria-label="待识别图片">
+        <p aria-live="polite" className="text-caption text-ink-secondary">已选择 {images.length} / {RECOGNITION_MAX_IMAGES} 张</p>
+        <div className="mt-2 grid grid-cols-2 gap-3">
+          {images.map((image, index) => <div key={image.id} className="min-w-0 rounded-card border border-line bg-surface p-2">
+            <img src={image.image} alt={images.length === 1 ? '待识别图片预览' : `待识别图片 ${index + 1} 预览`} className="h-28 w-full rounded-control object-contain" />
+            <p className="mt-1 text-caption text-ink-secondary">第 {index + 1} 张{image.height > image.width * 3.5 && !image.cropped ? ' · 待裁剪' : ''}</p>
+            <div className="mt-1 flex gap-1">
+              <button type="button" disabled={!!busy} onClick={() => startCrop(image)} aria-label={`裁剪第 ${index + 1} 张图片`} className="min-h-11 flex-1 rounded-control px-2 text-secondary text-accent disabled:opacity-40">裁剪</button>
+              <button type="button" disabled={!!busy} onClick={() => removeImage(image.id)} aria-label={`移除第 ${index + 1} 张图片`} className="min-h-11 flex-1 rounded-control px-2 text-secondary text-ink-secondary disabled:opacity-40">移除</button>
+            </div>
+          </div>)}
+        </div>
+      </section>}
       {needsCrop && <p className="mt-2 text-caption leading-relaxed text-ink-tertiary">这是一张长截图，整张缩小会让文字难以辨认，请先选取局部区域。</p>}
-      <p className="mt-3 text-caption leading-relaxed text-ink-tertiary">点击开始后才将当前图片与分类名称发送至 Cloudflare AI。本应用不保存原图，免费额度用尽后暂停识别。</p>
       {error && <p ref={errorMessage} tabIndex={-1} role="alert" className="mt-4 rounded-control bg-danger-soft p-3 text-secondary leading-relaxed text-danger outline-none">{error}</p>}
       {candidate && <section className="mt-5" aria-label="识别结果">
         <h3 ref={resultHeading} tabIndex={-1} className="text-item text-ink-primary outline-none">识别完成，请核对</h3>
@@ -212,14 +261,14 @@ export default function AiRecognitionSheet({ open, onClose, categories, current,
     </div>
     <footer data-ai-actions className="shrink-0 border-t border-line bg-surface-raised px-5 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))]">
       {busy && <p role="status" className="mb-2 text-secondary text-ink-secondary">{busy === 'preparing' ? '正在准备图片…' : '正在识别，请稍候，通常需要数秒至一分钟…'}</p>}
-      {!busy && <p className="mb-2 text-caption text-ink-tertiary">{candidate ? selected.length ? `已选择 ${selected.length} 项，填入后请在表单中保存。` : '请勾选或补充要填入的内容，也可关闭后手动填写。' : cropOpen ? '确认区域后，再点击开始识别。' : needsCrop ? '长截图请先裁剪商品区域。' : image ? '图片已准备好，点击开始识别。' : '请选择图片；选择后不会自动上传。'}</p>}
+      {!busy && <p className="mb-2 text-caption text-ink-tertiary">{candidate ? selected.length ? `已选择 ${selected.length} 项，填入后请在表单中保存。` : '请勾选或补充要填入的内容，也可关闭后手动填写。' : cropOpen ? '确认区域后，再点击开始识别。' : needsCrop ? '长截图请先裁剪商品区域。' : images.length ? `${images.length} 张图片已准备好，点击开始识别。` : '请选择图片；选择后不会自动上传。'}</p>}
       <div className="flex gap-2">
         {busy === 'recognizing' ? <button type="button" onClick={cancel} className="min-h-11 w-full rounded-control border border-line bg-surface text-secondary text-ink-primary">取消识别</button>
           : cropOpen && source ? <>
-            <button type="button" disabled={!!busy} onClick={() => setCropOpen(false)} className="min-h-11 rounded-control border border-line px-3 text-secondary text-ink-secondary disabled:opacity-40">取消裁剪</button>
-            <button type="button" disabled={!!busy} onClick={() => void chooseFile(source.file, crop)} className="min-h-11 flex-1 rounded-control bg-ink-solid px-3 text-secondary text-ink-inverse disabled:opacity-40">使用此区域</button>
+            <button type="button" disabled={!!busy} onClick={() => setCropId(null)} className="min-h-11 rounded-control border border-line px-3 text-secondary text-ink-secondary disabled:opacity-40">取消裁剪</button>
+            <button type="button" disabled={!!busy} onClick={() => void useCrop()} className="min-h-11 flex-1 rounded-control bg-ink-solid px-3 text-secondary text-ink-inverse disabled:opacity-40">使用此区域</button>
           </> : <>
-            <button type="button" disabled={(!image && !needsCrop) || !!busy} onClick={() => needsCrop ? setCropOpen(true) : void recognize()}
+            <button type="button" disabled={!images.length || !!busy} onClick={() => needsCrop ? startCrop(needsCrop) : void recognize()}
               className={`min-h-11 flex-1 rounded-control px-3 text-secondary font-medium disabled:opacity-40 ${candidate ? 'border border-line bg-surface text-ink-primary' : 'bg-ink-solid text-ink-inverse'}`}>{needsCrop ? '裁剪图片' : candidate ? '重新识别' : '开始识别'}</button>
             {candidate && <button type="button" disabled={selected.length === 0} onClick={apply} className="min-h-11 flex-1 rounded-control bg-ink-solid px-3 text-secondary font-medium text-ink-inverse disabled:opacity-40">填入表单</button>}
           </>}

@@ -1,5 +1,5 @@
 import { syncRepository } from '../db/repositories/syncRepository'
-import { isRecognitionImage, validateRecognitionCandidate, type RecognitionMode } from '../domain/recognition'
+import { isRecognitionImage, RECOGNITION_MAX_IMAGES, validateRecognitionCandidate, type RecognitionMode } from '../domain/recognition'
 import { apiFetch, apiOrigin, isIosApp } from './apiClient'
 
 /** 浏览器缩图并重新编码，上传内容不保留原图的 EXIF 元数据。 */
@@ -45,11 +45,12 @@ const ERROR_MESSAGES: Record<string, string> = {
   'ai-unavailable': '识别服务暂时不可用，可以稍后重试或手动填写。',
 }
 
-export async function recognizeItemImage(image: string, mode: RecognitionMode, categoryNames: string[], signal: AbortSignal) {
+export async function recognizeItemImages(images: string[], mode: RecognitionMode, categoryNames: string[], signal: AbortSignal) {
   const state = await syncRepository.getState()
   if (!state?.secret) throw new Error(ERROR_MESSAGES.unauthorized)
   if (navigator.onLine === false) throw new Error('当前处于离线状态，可继续手动填写。')
   if (signal.aborted) throw new DOMException('Aborted', 'AbortError')
+  if (!images.length || images.length > RECOGNITION_MAX_IMAGES || !images.every(isRecognitionImage)) throw new Error(ERROR_MESSAGES['invalid-image'])
   const controller = new AbortController()
   const abort = () => controller.abort()
   signal.addEventListener('abort', abort, { once: true })
@@ -59,7 +60,7 @@ export async function recognizeItemImage(image: string, mode: RecognitionMode, c
     const response = await apiFetch(endpoint, {
       method: 'POST', signal: controller.signal,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${state.secret}` },
-      body: JSON.stringify({ image, mode, categoryNames }),
+      body: JSON.stringify({ ...(images.length === 1 ? { image: images[0] } : { images }), mode, categoryNames }),
     })
     const raw = await response.text()
     if (raw.length > 16000) throw new Error(ERROR_MESSAGES['ai-invalid-result'])
@@ -67,6 +68,7 @@ export async function recognizeItemImage(image: string, mode: RecognitionMode, c
     try { body = JSON.parse(raw) } catch { throw new Error(ERROR_MESSAGES['ai-unavailable']) }
     if (!response.ok) {
       const code = body && typeof body === 'object' && 'error' in body ? String(body.error) : ''
+      if (code === 'invalid-image' && images.length > 1) throw new Error('当前识别服务暂不支持多张图片或图片格式无效，请更新服务或检查图片后重试。')
       throw new Error(ERROR_MESSAGES[code] ?? ERROR_MESSAGES['ai-unavailable'])
     }
     if (!body || typeof body !== 'object' || !('candidate' in body)) throw new Error(ERROR_MESSAGES['ai-invalid-result'])

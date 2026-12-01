@@ -142,8 +142,12 @@ export default function ItemFormPage() {
   const [warranty, setWarranty] = useState<WarrantySelection>({ kind: 'months', months: DEFAULT_WARRANTY_MONTHS })
   const [warrantyExpanded, setWarrantyExpanded] = useState(false)
   const warrantyPanelId = useId()
+  const nameFieldId = useId()
   const warrantyExpiresAt = warrantyDate(purchaseDate, warranty)
   const [saving, setSaving] = useState(false)
+  // 「已保存/已添加」后的返回导航定时器：卸载（用户在窗口期内返回）时必须取消，
+  // 否则用户明明已经离开，定时器还会把人拽回刚保存的详情页。
+  const savedNavigateTimer = useRef(0)
   const missing = isEdit && existingItem === null
 
   const handleBack = () => {
@@ -242,6 +246,8 @@ export default function ItemFormPage() {
     return () => window.removeEventListener('beforeunload', confirmLeave)
   }, [protectDraft, active])
 
+  useEffect(() => () => clearTimeout(savedNavigateTimer.current), [])
+
   if (loading || entering) {
     const pending = <div><PageHeader title={isEdit ? '编辑物品' : '新增物品'} onBack={handleBack} />
       <p className="px-5 py-10 text-secondary text-ink-tertiary" role="status">正在载入表单…</p></div>
@@ -324,7 +330,7 @@ export default function ItemFormPage() {
           ...purchase,
         })
         show('已保存')
-        setTimeout(() => navigate(`/items/${id}`, { replace: true, state: location.state }), 300)
+        savedNavigateTimer.current = window.setTimeout(() => navigate(`/items/${id}`, { replace: true, state: location.state }), 650)
       } else {
         const item = await itemRepository.create({
           name,
@@ -335,7 +341,7 @@ export default function ItemFormPage() {
           ...purchase,
         })
         show('已添加')
-        setTimeout(() => navigate(`/items/${item.id}`, { replace: true, state: location.state }), 300)
+        savedNavigateTimer.current = window.setTimeout(() => navigate(`/items/${item.id}`, { replace: true, state: location.state }), 650)
       }
     } catch (e) {
       show(e instanceof Error ? e.message : '保存失败')
@@ -372,9 +378,19 @@ export default function ItemFormPage() {
             <span className="sr-only">{currentIcon?.label ?? '自定义图片'}，点击本行更换图标</span>
             <span className="form-cover-edit" aria-hidden>✎</span>
           </button>
-          <p className="text-caption text-white/60">物品名称</p>
-          <input value={name} onChange={event => setName(event.target.value)} aria-label="物品名称"
-            className="form-name mt-2 w-full min-w-0 bg-transparent text-[26px] font-semibold leading-tight" />
+          {/* 浮动标签：空态标签留在框内，聚焦或有内容时缩小上移并常驻，避免只剩占位符找不到输入框。 */}
+          <div className="form-name-field">
+            <input
+              id={nameFieldId}
+              value={name}
+              onChange={event => setName(event.target.value)}
+              aria-label="物品名称"
+              placeholder=" "
+              autoComplete="off"
+              className="form-name"
+            />
+            <label htmlFor={nameFieldId} className="form-name-label">物品名称</label>
+          </div>
         </section>
         <button type="button" onClick={() => setRecognitionOpen(true)} data-ai-entry
           className="flex min-h-12 items-center justify-between gap-3 rounded-card border border-line bg-surface px-4 py-3 text-left text-ink-primary">

@@ -15,9 +15,9 @@
  */
 import { mkdir, writeFile } from 'node:fs/promises'
 
-const CDP = 'http://127.0.0.1:9222'
+const CDP = process.env.VERIFY_CDP ?? 'http://127.0.0.1:9222'
 const BASE = process.env.DEV_BASE ?? 'http://127.0.0.1:5173'
-const OUT = '.tmp/browser-verification'
+const OUT = process.env.VERIFY_OUTPUT ?? '.tmp/browser-verification'
 let browserWs
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
