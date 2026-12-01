@@ -1,7 +1,7 @@
 import { classifyStatus, type SyncErrorKind } from './syncPolicy'
 import { SYNC_PULL_PAGE_SIZE, SYNC_PUSH_BATCH_SIZE } from './syncLimits'
 import type { SyncEntity } from '../../domain/syncPayload'
-import { SYNC_PROTOCOL_VERSION } from '../../domain/syncProtocol'
+import { SYNC_PROTOCOL_VERSION, validInventoryPayload } from '../../domain/syncProtocol'
 
 /**
  * 与 Worker 通信的**薄传输层**。
@@ -295,6 +295,7 @@ function isRemoteChange(value: unknown): value is RemoteChange {
     isSyncEntity(data.entity) &&
     isNonEmptyString(data.entityId) &&
     isPayloadObject(data.payload) &&
+    (data.entity !== 'item' || validInventoryPayload(data.payload)) &&
     (data.deletedAt === null || isNonEmptyString(data.deletedAt)) &&
     isNonEmptyString(data.clientUpdatedAt) &&
     isNonEmptyString(data.deviceId)

@@ -44,7 +44,7 @@ import {
   SELECT_AUTH_SQL,
 } from './syncSql'
 import { executePush } from './pushPipeline'
-import { SYNC_PROTOCOL_VERSION } from '../src/domain/syncProtocol'
+import { SYNC_PROTOCOL_VERSION, validInventoryPayload } from '../src/domain/syncProtocol'
 import { handleRecognition, type RecognitionEnv } from './recognition'
 
 interface Env extends RecognitionEnv {
@@ -238,6 +238,7 @@ function isPushChange(value: unknown): value is PushChange {
     (value.entity === 'item' || value.entity === 'category' || value.entity === 'tag') &&
     typeof value.entityId === 'string' && value.entityId !== '' &&
     typeof value.payload === 'object' && value.payload !== null && !Array.isArray(value.payload) &&
+    (value.entity !== 'item' || validInventoryPayload(value.payload)) &&
     (value.deletedAt === null || typeof value.deletedAt === 'string') &&
     typeof value.clientUpdatedAt === 'string' && value.clientUpdatedAt !== '' &&
     Number.isSafeInteger(value.baseRevision) && (value.baseRevision as number) >= 0 &&

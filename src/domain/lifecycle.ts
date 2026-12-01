@@ -1,3 +1,4 @@
+import type { Currency } from './currency'
 import type { Category, DisposalMethod, Item, ItemStatus } from './types'
 import {
   calculateTotalCostCents,
@@ -57,11 +58,12 @@ export const ITEM_STATUS_LABELS: Record<ItemStatus, string> = {
 export const DISPOSAL_METHOD_LABELS: Record<DisposalMethod, string> = {
   sold: '出售',
   discarded: '丢弃',
+  retired: '退役',
   other: '其他',
 }
 
 export const ITEM_STATUSES: ItemStatus[] = ['owned', 'wishlist', 'disposed']
-export const DISPOSAL_METHODS: DisposalMethod[] = ['sold', 'discarded', 'other']
+export const DISPOSAL_METHODS: DisposalMethod[] = ['sold', 'discarded', 'retired', 'other']
 
 export function isItemStatus(value: unknown): value is ItemStatus {
   return typeof value === 'string' && ITEM_STATUSES.includes(value as ItemStatus)
@@ -121,7 +123,7 @@ export function ownershipDaysUntil(item: Item, endDate: string): number | null {
  * 出售金额为空时**不计算**净成本，退回总投入。
  */
 export function effectiveCostCents(item: Item): number | null {
-  const total = calculateTotalCostCents(item.purchasePriceCents, item.additionalCostCents)
+  const total = calculateTotalCostCents(item.purchasePriceCents, item.additionalCostCents, item.quantity, item.purchasePriceIsTotal)
   if (total === null) return null
   if (statusOf(item) !== 'disposed') return total
   if (item.disposalMethod !== 'sold') return total
@@ -353,6 +355,7 @@ export function dashboardStats(
   items: Item[],
   categories: Category[],
   today: string = todayString(),
+  currency: Currency = 'CNY',
 ): DashboardStats {
   let owned = 0
   let wishlist = 0
@@ -371,14 +374,16 @@ export function dashboardStats(
     }
     if (status === 'disposed') {
       disposed++
-      if (item.disposalMethod === 'sold' && item.salePriceCents !== null) {
+      if ((item.currency ?? 'CNY') === currency && item.disposalMethod === 'sold' && item.salePriceCents !== null) {
         saleProceeds += item.salePriceCents
         saleCount++
       }
       continue
     }
 
+    if ((item.wishRating ?? 0) > 0) wishlist++
     owned++
+    if ((item.currency ?? 'CNY') !== currency) continue
     const cost = effectiveCostCents(item)
     if (cost !== null) {
       totalInvestment += cost

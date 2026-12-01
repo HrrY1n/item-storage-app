@@ -73,6 +73,7 @@ const navigate = async (path) => {
 }
 const openPicker = async () => {
   await textButton('点击本行更换图标')
+  await textButton('图标库')
   await poll(`!!document.querySelector('[role="dialog"] [data-icon-browser]')`)
   await sleep(250)
 }
@@ -210,7 +211,7 @@ try {
   await shot('05-empty-light')
   await click('button[aria-label="关闭"]')
   await poll(`!document.querySelector('[role="dialog"]')`)
-  check('关闭后焦点回到原图标按钮', await ev(`document.activeElement?.tagName==='BUTTON' && document.activeElement.textContent.includes('点击本行更换图标')`))
+  check('关闭后焦点回到图标库来源按钮', await ev(`document.activeElement?.tagName==='BUTTON' && document.activeElement.textContent.trim()==='图标库'`))
   await ev(`localStorage.setItem('pil.theme','dark')`)
   phase('dark theme + offline decode on a fresh document (same profile/SW)')
   await reconnect()

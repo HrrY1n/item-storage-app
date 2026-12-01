@@ -1,0 +1,38 @@
+.overview-page { max-width: 900px; margin-inline: auto; color: var(--color-ink-primary); }
+.overview-head { position: sticky; top: env(safe-area-inset-top,0px); z-index: 6; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-inline: -4px; padding: 8px 4px; border-radius: 12px; background: var(--color-canvas); }
+@supports (backdrop-filter:blur(16px)) { .overview-head { background: color-mix(in srgb,var(--color-canvas) 84%,transparent); backdrop-filter: blur(16px); } }
+.overview-tools { display: flex; align-items: center; gap: 5px; }
+.overview-tools :is(a, button) { display:grid; place-items:center; width:42px; height:44px; border-radius:50%; background:var(--color-surface); color:var(--color-ink-secondary); }
+.overview-tools svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.65; stroke-linecap:round; stroke-linejoin:round; }
+.overview-asset-card { box-sizing: border-box; border-radius: 28px; padding:17px 22px 18px; margin-top: 17px; color: white; }
+.overview-totals { display:grid; grid-template-columns:minmax(0,1.55fr) minmax(0,1fr); min-height:112px; gap:8px; padding-block:15px; align-items:start; }
+.overview-totals p, .overview-counts span:not(.sr-only) { font-size:12px; color:var(--color-ink-tertiary); }
+.overview-totals strong { display:block; font-size:clamp(21px,7.8vw,42px); font-weight:620; letter-spacing:-.035em; line-height:1.15; margin-top:7px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.overview-totals > div:nth-child(2) strong { font-size:clamp(18px,5.4vw,31px); }
+.overview-totals strong.overview-long-value { font-size:clamp(18px,5.8vw,34px); }
+.overview-week { display:flex; align-items:flex-end; gap:5px; height:24px; margin-top:8px; max-width:112px; }
+.overview-week i { flex:1; min-width:2px; border-top:2px solid #cbd1dc; border-radius:2px; background:linear-gradient(to bottom,#a8b3c07a,#b1bcc012); }
+.overview-counts { display:grid; grid-template-columns:1fr 1fr; gap:10px; border-top:1px solid #ffffff21; padding-top:10px; }
+.overview-counts a { display:flex; flex-direction:column; justify-content:center; min-height:50px; }
+.overview-counts strong { font-size:21px; margin-top:3px; font-weight:600; }
+.overview-subhead { display:flex; justify-content:space-between; align-items:center; gap:8px; margin:22px 4px 9px; }
+.overview-subhead h2 { font-size:18px; font-weight:650; }
+.overview-subhead a { display:flex; min-height:44px; align-items:center; font-size:12px; color:var(--color-ink-secondary); }
+.overview-paper, .overview-reminder { border-radius:22px; background:var(--color-surface); }
+.overview-paper { padding:20px; margin-top:26px; }
+.overview-reminder { display:flex; align-items:center; gap:14px; padding:18px; min-height:92px; }
+.overview-reminder > span { display:grid; place-items:center; flex:none; width:44px; height:44px; border-radius:14px; background:var(--color-surface-sunken); font-size:22px; }
+.overview-reminder strong { font-size:16px; font-weight:600; }
+.overview-reminder p { font-size:14px; color:var(--color-ink-tertiary); margin-top:3px; }
+.overview-segments { display:inline-flex; align-items:center; gap:2px; }
+.overview-segments button { min-height:40px; padding-inline:8px; color:var(--color-ink-tertiary); font-size:12px; border-radius:10px; }
+.overview-segments button[aria-pressed="true"] { color:var(--color-ink-primary); background:var(--color-surface-sunken); font-weight:650; }
+.overview-stack { display:flex; height:54px; border-radius:12px; overflow:hidden; margin:16px 0 12px; }
+.overview-stack > span { flex-basis:0; border-bottom:6px solid #0001; }
+.overview-legend { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+.overview-legend button { display:flex; align-items:center; gap:6px; padding:8px; min-height:40px; font-size:12px; border-radius:8px; }
+.overview-legend button[aria-pressed="true"] { background:var(--color-surface-sunken); }
+.overview-legend i { width:7px; height:17px; border-radius:4px; flex:none; }
+@media(min-width:640px){ .overview-totals { min-height:145px; } .overview-asset-card { padding:22px 28px; } .overview-legend { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+
+.overview-currency { max-width:140px; padding:5px 8px; border-radius:8px; color:#eee; background:#424754; font-size:12px; }

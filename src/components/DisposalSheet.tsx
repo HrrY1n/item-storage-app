@@ -1,7 +1,8 @@
+import { CURRENCY_SYMBOLS } from '../domain/currency'
 import { useEffect, useState } from 'react'
 import ModalLayer from './ModalLayer'
 import DateField from './DateField'
-import { DISPOSAL_METHOD_LABELS, validateDisposal } from '../domain/lifecycle'
+import { DISPOSAL_METHODS, DISPOSAL_METHOD_LABELS, validateDisposal } from '../domain/lifecycle'
 import type { DisposalMethod, Item } from '../domain/types'
 import { parsePriceInput, todayString, validatePriceInput } from '../domain/purchase'
 import { useUpdateGuard } from '../features/pwa/PwaUpdateContext'
@@ -13,7 +14,6 @@ export interface DisposalResult {
   disposalNote: string | null
 }
 
-const METHODS: DisposalMethod[] = ['sold', 'discarded', 'other']
 
 /**
  * 处置物品面板。
@@ -28,10 +28,12 @@ export default function DisposalSheet({
   open,
   item,
   onSubmit,
+  initialMethod = 'sold',
   onClose,
 }: {
   open: boolean
   item: Item
+  initialMethod?: DisposalMethod
   onSubmit: (result: DisposalResult) => void | Promise<void>
   onClose: () => void
 }) {
@@ -47,13 +49,13 @@ export default function DisposalSheet({
 
   useEffect(() => {
     if (!open) return
-    setMethod('sold')
+    setMethod(initialMethod)
     setDisposedAt(todayString())
     setSaleText('')
     setNote('')
     setError(null)
     setBusy(false)
-  }, [open, item.id])
+  }, [open, item.id, initialMethod])
 
   if (!open) return null
 
@@ -104,7 +106,7 @@ export default function DisposalSheet({
         <div className="mt-5">
           <p className="mb-2 text-label text-ink-tertiary">处置方式</p>
           <div className="flex gap-2">
-            {METHODS.map((m) => (
+            {DISPOSAL_METHODS.map((m) => (
               <button
                 key={m}
                 type="button"
@@ -137,7 +139,7 @@ export default function DisposalSheet({
           <div className="mt-4">
             <p className="mb-2 text-label text-ink-tertiary">出售金额</p>
             <div className="field-shell flex h-11 items-center gap-2 rounded-control border border-line bg-surface px-3 transition-colors focus-within:border-line-strong">
-              <span className="text-body text-ink-tertiary">¥</span>
+              <span className="text-body text-ink-tertiary">{CURRENCY_SYMBOLS[item.currency ?? 'CNY']}</span>
               <input
                 value={saleText}
                 onChange={(e) => handleAmount(e.target.value)}

@@ -214,6 +214,16 @@ describe('v2 成功响应校验', () => {
     expect(result).toEqual({ ok: false, kind: 'protocol' })
   })
 
+  it('拒绝带有越界数量的远端物品，不推进游标', async () => {
+    const host: TransportHost = { isOnline: () => true, now: () => 0,
+      fetch: async () => ({ status: 200, text: async () => JSON.stringify({
+        protocolVersion: SYNC_PROTOCOL_VERSION, nextRevision: 1, hasMore: false,
+        changes: [{ revision: 1, entity: 'item', entityId: 'i', clientUpdatedAt: 't', deletedAt: null,
+          deviceId: 'test-device', payload: { name: '物品', quantity: 0 } }],
+      }) }) }
+    expect(await new SyncTransport(host, config).pull(0)).toEqual({ ok: false, kind: 'protocol' })
+  })
+
   it('pull 空页却宣称 hasMore，或页内游标不前进 → protocol', async () => {
     const host: TransportHost = {
       isOnline: () => true,

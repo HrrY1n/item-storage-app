@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react'
+import { hasNativeItemTools, pickNativeDate } from '../services/itemMedia'
 import ModalSheet from './ModalSheet'
 import { clampCalendarDate, formatPurchaseDate, parseDateToDayNumber, todayString } from '../domain/purchase'
 
@@ -14,6 +15,7 @@ export default function DateField({ label, value, onChange, min, max }: {
   const [draft, setDraft] = useState(todayString())
   const triggerRef = useRef<HTMLButtonElement>(null)
   const titleId = useId()
+  const nativePicking = useRef(false)
   const minimum = min && parseDateToDayNumber(min) !== null ? min : undefined
   const maximum = max && parseDateToDayNumber(max) !== null ? max : undefined
 
@@ -28,12 +30,26 @@ export default function DateField({ label, value, onChange, min, max }: {
   return <>
     <button ref={triggerRef} type="button" aria-label={`选择${label}`} aria-haspopup="dialog" aria-expanded={open}
       data-date-field={label} data-date-value={value}
-      onClick={() => {
+      onClick={async () => {
+        if (nativePicking.current) return
         triggerRef.current?.focus({ preventScroll: true })
         let next = parseDateToDayNumber(value) !== null ? value : todayString()
         if (!value) {
           if (minimum && next < minimum) next = minimum
           if (maximum && next > maximum) next = maximum
+        }
+        if (hasNativeItemTools()) {
+          nativePicking.current = true
+          try {
+            const picked = await pickNativeDate({ label, value, min: minimum, max: maximum })
+            if (picked === '' || (picked !== null && parseDateToDayNumber(picked) !== null &&
+              (!minimum || picked >= minimum) && (!maximum || picked <= maximum))) onChange(picked)
+            return
+          } catch {
+            // A WebView can load newer JS before the native bridge is upgraded.
+          } finally {
+            nativePicking.current = false
+          }
         }
         setDraft(next)
         setOpen(true)

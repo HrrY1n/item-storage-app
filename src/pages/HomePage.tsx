@@ -1,44 +1,71 @@
+import { hasNativeItemTools, scanItemQRCode } from '../services/itemMedia'
 import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
+import { CURRENCIES, CURRENCY_LABELS, type Currency } from '../domain/currency'
 import { childrenOf } from '../domain/categoryTree'
-import { formatCents, formatCentsCompact, todayString } from '../domain/purchase'
-import { categoryDistribution, dashboardStats, expiringWarranties, isOwned, WARRANTY_WARN_DAYS } from '../domain/lifecycle'
-import { useCategories, useItemTagLinks, useItems, usePresetAssetMap, useTags } from '../features/data/hooks'
+import { formatCents, formatCentsCompact, parseDateToDayNumber, todayString } from '../domain/purchase'
+import { categoryDistribution, dashboardStats, dailyCostOf, expiringWarranties, isOwned, WARRANTY_WARN_DAYS } from '../domain/lifecycle'
+import { useCategories, useContainerPaths, useItemTagLinks, useItems, usePresetAssetMap, useTags } from '../features/data/hooks'
 import { categoryNameOf, computeCategoryCounts, tagNamesOf } from '../features/data/viewModels'
+import OverviewCamera from '../components/OverviewCamera'
 import ItemCard from '../components/ItemCard'
 import SectionHeader from '../components/SectionHeader'
-import CategoryCard from '../components/CategoryCard'
 import TagChip from '../components/TagChip'
 import ModalSheet from '../components/ModalSheet'
 import { useToast } from '../components/Toast'
 import { useUpdateGuard } from '../features/pwa/PwaUpdateContext'
 import { OVERVIEW_ITEMS_MAX, overviewDisplayItems, readOverviewItemIds, writeOverviewItemIds } from '../features/ui/overviewItems'
+import './overview.css'
 import { readDismissedWarranties, writeDismissedWarranties } from '../features/ui/warrantyReminders'
 
-function StatCell({ label, value, money }: { label: string; value: string; money?: boolean }) {
-  return (
-    <div className="min-w-0 flex-1 px-3.5 py-3.5 sm:px-6">
-      <p className={`num text-item ${money ? 'text-money' : 'text-ink-primary'}`}>{value}</p>
-      <p className="mt-1 text-caption text-ink-tertiary">{label}</p>
+const chartColors = ['#a948d9', '#547cdf', '#12a78d', '#dd8932', '#cb5675', '#818346', '#54899b']
+
+function amount(cents: number | null, currency: Currency) {
+  if (cents === null) return '—'
+  if (Math.abs(cents) > 9999999999) return formatCentsCompact(cents, currency)
+  return (cents / 100).toLocaleString('zh-CN', { style: 'currency', currency, currencyDisplay: currency === 'CNY' ? 'narrowSymbol' : 'symbol', minimumFractionDigits: 0, maximumFractionDigits: 2 })
+}
+
+function OverviewDistribution({ slices, group, setGroup }: {
+  slices: ReturnType<typeof categoryDistribution>
+  group: 'root' | 'leaf'
+  setGroup: (group: 'root' | 'leaf') => void
+}) {
+  const [selectedId, setSelectedId] = useState('')
+  const selected = slices.find(slice => slice.categoryId === selectedId) ?? slices[0]
+  const total = slices.reduce((count, slice) => count + slice.count, 0)
+  const color = chartColors[slices.indexOf(selected) % chartColors.length]
+  return <section className="overview-paper" aria-label="分类分布">
+    <div className="flex flex-wrap items-start justify-between gap-2">
+      <div><h2 className="text-item font-semibold">分类分布</h2><p className="text-caption text-ink-tertiary">{total} 个</p></div>
+      <div role="group" aria-label="分类层级" className="overview-segments">{(['root','leaf'] as const).map(level =>
+        <button key={level} type="button" aria-pressed={group === level} onClick={() => {setGroup(level); setSelectedId('')}}>{level === 'root' ? '顶级分类' : '细分分类'}</button>
+      )}</div>
     </div>
-  )
+    {selected ? <>
+      <div className="mt-4 flex items-end justify-between gap-2" aria-live="polite">
+        <div><Link className="text-secondary text-ink-secondary" to={'/categories/'+selected.categoryId}>{selected.name} ›</Link>
+          <p className="mt-1 text-caption text-ink-tertiary"><strong className="mr-1 text-[30px] font-semibold leading-tight text-ink-primary">{selected.count}</strong> / {total} 个</p></div>
+        <p className="num text-[24px] font-semibold" style={{color}}>{(100 * selected.ratio).toFixed(1)}%</p>
+      </div>
+      <div className="overview-stack" aria-hidden="true">{slices.map((slice, index) =>
+        <span key={slice.categoryId} style={{flexGrow:slice.count, backgroundColor:chartColors[index % chartColors.length], opacity:selected.categoryId === slice.categoryId ? 1 : .65}} />
+      )}</div>
+      <div className="overview-legend" role="group" aria-label="选择统计分类">{slices.map((slice, index) =>
+        <button key={slice.categoryId} type="button" aria-pressed={selected.categoryId === slice.categoryId} onClick={() => setSelectedId(slice.categoryId)}>
+          <i aria-hidden style={{backgroundColor: chartColors[index % chartColors.length]}}/><span>{slice.name}</span><span className="ml-auto num text-ink-secondary">{slice.count}</span>
+        </button>)}</div>
+    </> : <p className="py-5 text-secondary text-ink-secondary">暂无持有中的物品</p>}
+  </section>
 }
 
-function DistributionBar({ name, count, ratio, onClick }: { name: string; count: number; ratio: number; onClick: () => void }) {
-  return (
-    <button type="button" onClick={onClick} className="group flex min-h-11 w-full items-center gap-3 rounded-control px-1 text-left">
-      <span className="w-24 shrink-0 truncate text-caption text-ink-secondary group-hover:text-accent" title={name}>{name}</span>
-      <span className="h-1 min-w-0 flex-1 overflow-hidden rounded-pill bg-surface-sunken">
-        <span className="block h-full rounded-pill bg-accent" style={{ width: `${Math.max(4, Math.round(ratio * 100))}%` }} />
-      </span>
-      <span className="num w-6 shrink-0 text-right text-caption text-ink-tertiary">{count}</span>
-    </button>
-  )
-}
-
-export default function HomePage() {
+export default function HomePage({ covered = false }: { covered?: boolean }) {
   const location = useLocation()
   const navigate = useNavigate()
+  const paths = useContainerPaths()
+  const [hideAmounts, setHideAmounts] = useState(false)
+  const [preferredCurrency, setPreferredCurrency] = useState<Currency>('CNY')
+  const [distributionGroup, setDistributionGroup] = useState<'root' | 'leaf'>('leaf')
   const items = useItems()
   const categories = useCategories()
   const tags = useTags()
@@ -56,7 +83,9 @@ export default function HomePage() {
   }
 
   const today = todayString()
-  const stats = dashboardStats(items, categories, today)
+  const currencies = CURRENCIES.filter(code => items.some(item => (item.currency ?? 'CNY') === code))
+  const currency = currencies.includes(preferredCurrency) ? preferredCurrency : currencies[0] ?? 'CNY'
+  const stats = dashboardStats(items, categories, today, currency)
   const distribution = categoryDistribution(items, categories)
   const reminders = expiringWarranties(items, today)
   const expiring = reminders.filter(({ item, info }) => dismissedWarranties[item.id] !== info.expiresAt)
@@ -66,8 +95,26 @@ export default function HomePage() {
   const displayItems = overviewDisplayItems(items, chosenIds)
   const validDraft = draftIds.filter(id => owned.some(item => item.id === id))
   const categoryCounts = computeCategoryCounts(owned, categories)
-  const totalText = stats.totalInvestmentCents !== null ? formatCentsCompact(stats.totalInvestmentCents) : null
-  const dailyText = stats.dailyTotalCents !== null ? formatCentsCompact(stats.dailyTotalCents) : null
+  const distributionSlices = distributionGroup === 'leaf' ? distribution : roots
+    .map(cat => ({categoryId: cat.id, name: cat.name, count: categoryCounts.get(cat.id) ?? 0, ratio: (categoryCounts.get(cat.id) ?? 0) / Math.max(1,owned.length)}))
+    .filter(slice => slice.count > 0).sort((a,b) => b.count - a.count || a.name.localeCompare(b.name))
+  const day = parseDateToDayNumber(today)!
+  const upcoming = owned.filter(item => {
+    const expiry = item.expiresOn ? parseDateToDayNumber(item.expiresOn) : null
+    return expiry !== null && expiry >= day && expiry <= day + 30
+  }).sort((a,b) => a.expiresOn!.localeCompare(b.expiresOn!))
+  const wishes = items.filter(item => item.status === 'wishlist' || (item.wishRating ?? 0) > 0)
+  const pricedInCurrency = owned.filter(item => (item.currency ?? 'CNY') === currency)
+  const dailyCosts = pricedInCurrency.map(item => dailyCostOf(item, today)).filter((value): value is number => value !== null)
+  const daily = dailyCosts.length ? stats.dailyTotalCents : null
+  const totalText = amount(stats.totalInvestmentCents, currency)
+  const dailyText = amount(daily, currency)
+  const weekly = Array.from({length:7}, (_, index) => {
+    const date = new Date((day + index - 6) * 86400000).toISOString().slice(0,10)
+    return pricedInCurrency.reduce((sum, item) => sum + (item.purchaseDate && item.purchaseDate <= date ? dailyCostOf(item, date) ?? 0 : 0), 0)
+  })
+  const weeklyPeak = Math.max(1, ...weekly)
+  const containerItems = owned.filter(item => Boolean(item.containerPath)).length
 
   const chooseDisplayItems = () => {
     setDraftIds(displayItems.map(item => item.id))
@@ -86,63 +133,61 @@ export default function HomePage() {
   }
 
   return (
-    <div className="page-content">
-      <header className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-page-title text-ink-primary">概览</h1>
-          <p className="mt-2 text-secondary text-ink-tertiary">
-            共 <span className="num text-ink-secondary">{items.length}</span> 件物品
-            {stats.wishlistCount > 0 && <> · 心愿 {stats.wishlistCount}</>}
-            {stats.disposedCount > 0 && <> · 已处置 {stats.disposedCount}</>}
-          </p>
+    <div className="page-content overview-page">
+      <header className="overview-head">
+        <div className="min-w-0"><p className="text-[11px] font-semibold tracking-[.09em] text-ink-tertiary">物品库</p><h1 className="text-[31px] font-bold leading-tight text-ink-primary">概览</h1></div>
+        <div className="overview-tools">
+          <Link to="/categories" aria-label="分类"><svg viewBox="0 0 24 24"><rect x="7" y="7" width="14" height="13" rx="2"/><path d="m7 16-3 1.1-1.7-12L16 3.4l.5 3"/></svg></Link>
+          {hasNativeItemTools() ? <button type="button" aria-label="扫描物品二维码" onClick={async () => {
+            try {
+              const id = await scanItemQRCode()
+              if (!id) return
+              if (items.some(item => item.id === id)) navigate('/items/'+encodeURIComponent(id), {state: {itemBackground: location}})
+              else show('物品库中没有这张二维码对应的物品')
+            } catch (error) { show(error instanceof Error ? error.message : '无法识别二维码') }
+          }}><svg viewBox="0 0 24 24"><path d="M9 3H5a2 2 0 0 0-2 2v4m12-6h4a2 2 0 0 1 2 2v4M3 15v4a2 2 0 0 0 2 2h4m6 0h4a2 2 0 0 0 2-2v-4M7 12h10"/></svg></button> : <Link to="/calendar" aria-label="查看日历"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v5m10-5v5M3 11h18"/></svg></Link>}
+          <Link to="/search" aria-label="搜索物品"><svg viewBox="0 0 24 24"><circle cx="10.4" cy="10.4" r="6.8"/><path d="m16 16 5 5"/></svg></Link>
+          <Link to="/settings" aria-label="设置"><svg viewBox="0 0 24 24"><path d="m9 3-.6 2.1-2 .9-1.9-.8-2 3.5 1.6 1.5v2.7l-1.6 1.5 2 3.5 2-.8 2 1 .5 2h4l.7-2 2-1 1.9.8 2-3.5-1.5-1.5v-2.7l1.5-1.5-2-3.5-2 .8-2-1-.5-2z"/><circle cx="11.3" cy="11.6" r="3.1"/></svg></Link>
         </div>
-        <Link to="/settings" aria-label="设置" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-pill border border-line bg-surface text-ink-secondary transition-colors active:bg-surface-sunken hover:text-accent lg:hidden">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden>
-            <path d="M4 7h16M4 17h16" /><circle cx="9" cy="7" r="3" className="fill-surface" /><circle cx="15" cy="17" r="3" className="fill-surface" />
-          </svg>
-        </Link>
       </header>
+      <OverviewCamera covered={covered} categories={categories} />
 
       {items.length === 0 ? (
         <div className="mx-auto max-w-lg pb-10 pt-16 text-center sm:pt-24">
           <EmptyPlinthHero />
           <h2 className="mt-8 text-title-card text-ink-primary">还没有物品</h2>
-          <p className="mx-auto mt-3 max-w-[280px] text-body text-ink-tertiary">从一件喜欢的物品开始，慢慢建立你的私人物品档案。</p>
+          <p className="mx-auto mt-3 text-body text-ink-tertiary">0 件物品</p>
           <Link to="/items/new" state={{ itemBackground: location }} className="mt-7 inline-flex min-h-12 items-center gap-2 rounded-pill bg-ink-solid px-7 text-secondary font-medium text-ink-inverse transition-transform active:scale-[0.97]">
             <span aria-hidden className="text-xl">＋</span>添加物品
           </Link>
         </div>
       ) : (
         <>
-          <section aria-label="持有概况" className="overview-assets mt-6 overflow-hidden rounded-sheet border border-hero-line">
-            <div className={`grid items-center gap-2 px-5 py-5 sm:gap-5 sm:px-7 sm:py-6 ${displayItems.length > 0 ? 'grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] sm:grid-cols-2' : ''}`}>
-              <div className="relative z-[2] min-w-0">
-                <p className="text-caption text-money-deep">持有中总投入</p>
-                {totalText !== null ? (
-                  <>
-                    <p className="num mt-3 break-words text-metric-lg text-ink-primary">{totalText}</p>
-                    <p className="mt-3 max-w-[240px] text-caption leading-relaxed text-ink-secondary">来自 <span className="num">{stats.pricedOwnedCount}</span> 件已记录价格的物品</p>
-                  </>
-                ) : (
-                  <p className="mt-3 max-w-xs text-secondary leading-relaxed text-ink-secondary">给物品补上购买价格，在这里了解你的投入。</p>
-                )}
+          <section aria-label="持有概况" className="overview-assets overview-asset-card">
+            <div className="flex items-center justify-between"><div className="flex items-center gap-3"><h2 className="text-secondary text-ink-secondary">估算资产</h2>
+                {(currencies.length > 1 || currency !== 'CNY') && <select aria-label="资产统计币种" className="overview-currency" value={currency} onChange={event => setPreferredCurrency(event.target.value as Currency)}>
+                  {currencies.map(code => <option key={code} value={code}>{CURRENCY_LABELS[code]} · {code}</option>)}</select>}</div>
+              <button type="button" className="grid h-11 w-11 place-items-center" aria-label={hideAmounts ? '显示资产金额' : '隐藏资产金额'} aria-pressed={hideAmounts} onClick={() => setHideAmounts(!hideAmounts)}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>{hideAmounts && <path d="m3 3 18 18"/>}</svg></button></div>
+            <div className="overview-totals">
+              <div><p>总价值</p><strong className={totalText.length > 9 ? 'overview-long-value' : undefined}>{hideAmounts ? '••••' : totalText}</strong></div>
+              <div><p>日均总价</p><strong>{hideAmounts ? '••••' : dailyText}</strong>
+                {!hideAmounts && daily !== null && <div className="overview-week" role="img" aria-label="按当前持有物品估算的近七日日均成本">
+                  {weekly.map((value,index) => <i key={index} style={{height: value > 0 ? (Math.max(8,100 * value / weeklyPeak) + '%') : '2px'}}/>)}</div>}
               </div>
-              {displayItems.length > 0 && (
-                <button type="button" className="overview-objects w-full rounded-control transition-transform active:scale-[0.98]" aria-label="选择概览展示物品" title="选择展示物品" onClick={chooseDisplayItems}>
-                  {displayItems.map(item => <img key={item.id} src={assetMap.get(item.iconAssetId) ?? '/icons/items/other.webp'} alt="" className="overview-object" draggable={false} />)}
-                  <span className="absolute bottom-0 right-0 z-[2] flex h-8 w-8 items-center justify-center rounded-pill border border-hero-line bg-white/10 text-ink-primary" aria-hidden>
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m16 3 5 5M4 15 16 3l5 5L9 20l-6 1Z" /></svg>
-                  </span>
-                </button>
-              )}
             </div>
-            <div className="flex divide-x divide-hero-line border-t border-hero-line">
-              <StatCell label="持有物品" value={String(stats.ownedCount)} />
-              <StatCell label="分类数量" value={String(stats.categoryCount)} />
-              <StatCell label="日均总成本" value={dailyText ?? '—'} money={dailyText !== null} />
+            <div className="overview-counts">
+              <Link to="/items" aria-label={`共 ${items.length} 件物品`}><span>⬡ &nbsp;总物品</span><strong>{items.length}</strong><span className="sr-only">共 {items.length} 件物品</span></Link>
+              <Link to="/containers"><span>▣ &nbsp;总容器</span><strong>{paths?.length ?? 0}</strong></Link>
             </div>
           </section>
 
+          <div className="overview-subhead"><h2>到期提醒</h2><Link to="/calendar">查看全部 ↗</Link></div>
+          {upcoming.map(item => <Link key={item.id} to={'/items/'+item.id} state={{itemBackground: location}} className="overview-reminder mb-2">
+            <span aria-hidden="true">◷</span><div><strong>{item.name}</strong><p>{item.expiresOn} 到期</p></div></Link>)}
+          {!expiring.length && !upcoming.length && <div className="overview-reminder"><span aria-hidden="true">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m12 2 8 3v7c0 5-8 10-8 10s-8-5-8-10V5z"/><path d="m8 12 3 3 5-7"/></svg></span>
+            <div><strong>所有物品状态都很棒</strong><p>没有即将到期的物品</p></div></div>}
           {expiring.length > 0 && (
             <section aria-label="保修提醒" className="mt-3 flex items-start gap-2 rounded-card border border-line bg-danger-soft py-1 pl-4 pr-1">
               <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1 py-2">
@@ -162,62 +207,39 @@ export default function HomePage() {
             </section>
           )}
 
-          <div className="mt-8 grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_260px]">
-            <section className="min-w-0" aria-labelledby="recent-items-title">
-              <div className="mb-4 flex items-baseline justify-between gap-3">
-                <h2 id="recent-items-title" className="text-section text-ink-primary">最近添加</h2>
-                <Link to="/items" className="inline-flex min-h-8 items-center gap-2 text-caption text-ink-secondary transition-colors hover:text-accent">查看全部<span aria-hidden>↗</span></Link>
-              </div>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
-                {recent.map(item => (
-                  <ItemCard
-                    key={item.id}
-                    to={`/items/${item.id}`}
-                    name={item.name}
-                    iconUrl={assetMap.get(item.iconAssetId) ?? '/icons/items/other.webp'}
-                    categoryName={categoryNameOf(categories, item.categoryId)}
-                    tagNames={tagNamesOf(item.id, links, tags)}
-                    item={item}
-                    today={today}
-                    summary
-                  />
-                ))}
-              </div>
-            </section>
-
-            <aside className="min-w-0 space-y-7" aria-label="物品洞察">
-              {distribution.length > 0 && (
-                <section>
-                  <SectionHeader title="分类分布" />
-                  <div className="rounded-surface border border-line bg-surface px-4 py-2">
-                    {distribution.slice(0, 5).map(d => <DistributionBar key={d.categoryId} name={d.name} count={d.count} ratio={d.ratio} onClick={() => navigate(`/categories/${d.categoryId}`)} />)}
-                    {distribution.length > 5 && <p className="pb-2 pt-1 text-caption text-ink-tertiary">另有 {distribution.length - 5} 个分类</p>}
-                  </div>
-                </section>
-              )}
-              {stats.saleCount > 0 && (
-                <section className="flex items-center justify-between gap-3 rounded-surface border border-line bg-surface px-4 py-4">
-                  <div><h2 className="text-caption text-ink-secondary">累计出售回收</h2><p className="num mt-2 text-section text-ink-primary">{formatCents(stats.saleProceedsCents ?? 0)}</p></div>
-                  <p className="text-caption text-ink-tertiary">已出售 {stats.saleCount} 件</p>
-                </section>
-              )}
-              {tags.length > 0 && (
-                <section>
-                  <SectionHeader title="常用标签" />
-                  <div className="flex flex-wrap gap-2">{tags.slice(0, 8).map(tag => <TagChip key={tag.id} name={tag.name} onClick={() => navigate(`/search?tag=${tag.id}`)} />)}</div>
-                </section>
-              )}
-            </aside>
+          <OverviewDistribution group={distributionGroup} setGroup={setDistributionGroup} slices={distributionSlices}/>
+          <section className="overview-paper">
+            <h2 className="text-item font-semibold">资产财务</h2>
+            <dl className="my-4 grid grid-cols-2 divide-x divide-line">
+              <div><dt className="text-caption text-ink-tertiary">总实际成本</dt><dd className="num mt-1 text-section">{hideAmounts ? '••••' : totalText}</dd></div>
+              <div className="pl-4"><dt className="text-caption text-ink-tertiary">平均实际成本</dt><dd className="num mt-1 text-section">{hideAmounts ? '••••' : amount(stats.pricedOwnedCount && stats.totalInvestmentCents !== null ? stats.totalInvestmentCents / stats.pricedOwnedCount : null, currency)}</dd></div>
+            </dl>
+            {stats.saleCount > 0 && <p className="text-secondary text-ink-secondary">累计出售回收 · {hideAmounts ? '••••' : formatCents(stats.saleProceedsCents ?? 0, currency)}</p>}
+          </section>
+          <div className="overview-subhead"><h2>容器使用率</h2><Link to="/containers">查看全部 ↗</Link></div>
+          <Link to="/containers" className="overview-reminder"><span aria-hidden="true">▣</span><div>
+            <strong>{paths?.length ? `${containerItems} 件已归入容器` : '暂无容器数据'}</strong><p>{paths?.length ? `共 ${paths.length} 个容器` : '创建容器后可查看使用情况'}</p></div></Link>
+          <div className="overview-subhead"><h2 id="recent-items-title">最近添加</h2><Link to="/items">查看全部 ↗</Link></div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
+            {recent.map(item => <ItemCard key={item.id} to={`/items/${item.id}`} name={item.name} item={item} today={today} summary
+              iconUrl={assetMap.get(item.iconAssetId) ?? '/icons/items/other.webp'} categoryName={categoryNameOf(categories,item.categoryId)}
+              tagNames={tagNamesOf(item.id,links,tags)}/>)}
           </div>
-
-          {roots.some(c => (categoryCounts.get(c.id) ?? 0) > 0) && (
-            <section className="mt-9">
-              <SectionHeader title="分类" action={<Link to="/categories" className="inline-flex min-h-8 items-center gap-2 text-caption text-ink-secondary hover:text-accent">全部分类<span aria-hidden>↗</span></Link>} />
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                {roots.filter(c => (categoryCounts.get(c.id) ?? 0) > 0).slice(0, 6).map(c => <CategoryCard key={c.id} category={c} count={categoryCounts.get(c.id) ?? 0} />)}
-              </div>
-            </section>
-          )}
+          <section className="overview-paper">
+            <h2 className="text-item font-semibold">心愿清单</h2>
+            {wishes.length ? wishes.slice(0,5).map(item => <Link key={item.id} className="flex min-h-11 items-center justify-between gap-4" to={`/items/${item.id}`} state={{ itemBackground: location }}>
+              <span>{item.name}</span>{!!item.wishRating && <span className="text-caption text-danger">{item.wishRating}/5 ♥</span>}</Link>) :
+              <p className="mt-3 text-secondary text-ink-secondary">暂无心愿物品</p>}
+          </section>
+          {displayItems.length > 0 && <section className="overview-paper" aria-label="展示物品">
+            <div className="flex items-center justify-between"><h2 className="text-item font-semibold">展示物品</h2>
+              <button type="button" aria-label="选择概览展示物品" className="min-h-11 text-secondary text-accent" onClick={chooseDisplayItems}>选择物品</button></div>
+            <div className="mt-1 grid grid-cols-2 gap-3">{displayItems.map(item => <Link key={item.id} to={`/items/${item.id}`} state={{ itemBackground: location }}
+              className="flex min-h-14 items-center gap-2 rounded-control bg-surface-sunken px-2"><img src={assetMap.get(item.iconAssetId) ?? '/icons/items/other.webp'} alt="" className="h-11 w-11 object-contain"/><span className="min-w-0 truncate text-secondary">{item.name}</span></Link>)}</div>
+          </section>}
+          {tags.length > 0 && <section className="overview-paper">
+            <SectionHeader title="常用标签"/><div className="flex flex-wrap gap-2">{tags.slice(0,8).map(tag => <TagChip key={tag.id} name={tag.name} onClick={() => navigate(`/search?tag=${tag.id}`)}/>)}</div>
+          </section>}
         </>
       )}
       <ModalSheet open={pickerOpen} label="选择概览展示物品" variant="picker" size="content" onClose={() => setPickerOpen(false)}>

@@ -31,6 +31,9 @@ interface Props {
   /** 决定持有天数 / 日均成本是否冻结在处置日 */
   today: string
   className?: string
+  compact?: boolean
+  expanded?: boolean
+  onExpandedChange?: (expanded: boolean) => void
   /** 概览预览保留物品身份，完整指标由列表和详情承担。 */
   summary?: boolean
 }
@@ -197,16 +200,20 @@ export default function ItemCard({
   today,
   className = '',
   summary = false,
+  compact = false,
+  expanded: controlledExpanded,
+  onExpandedChange,
 }: Props) {
   const location = useLocation()
-  const [expanded, setExpanded] = useState(!summary)
+  const [localExpanded, setLocalExpanded] = useState(!summary)
+  const expanded = controlledExpanded ?? localExpanded
   const detailsId = useId()
   const p = itemPresentation(item, { today, categoryName })
-  const cells: PresentationMetric[] = p.metrics
+  const cells = compact && p.metrics.length === 3 ? p.metrics.slice(1) : p.metrics
   const hasDetails = !summary && (cells.length > 0 || p.finance !== null)
 
   return (
-    <article className={`relative min-w-0 ${summary ? 'h-full' : 'self-start'}`} data-item-card="" data-layout-id={item.id} data-expanded={expanded}>
+    <article className={`relative min-w-0 ${summary ? 'h-full' : 'self-start'}`} data-item-card="" data-compact={compact || undefined} data-layout-id={item.id} data-expanded={expanded}>
       <Link
         to={to}
         state={{ itemBackground: location }}
@@ -229,14 +236,17 @@ export default function ItemCard({
           {statusOf(item) !== 'disposed' && !summary && (
             <span className="absolute left-3.5 top-3.5"><StatusChip status={statusOf(item)} size="sm" /></span>
           )}
+          {!summary && (
+            <span className="absolute bottom-1.5 left-3.5 rounded-pill bg-chrome px-1.5 py-0.5 text-[10px] font-semibold leading-tight text-ink-primary" aria-label={`数量 ${item.quantity ?? 1}`}>×{item.quantity ?? 1}</span>
+          )}
           {/* 图片结果 overlay：仅出售。物品图标保持 opacity 1，不灰化 / 不加叉。 */}
           {p.overlay !== null && <DisposalOverlay text={p.overlay} />}
         </div>
-        <div className="flex flex-1 flex-col px-3 pb-3 pt-2.5 sm:px-3.5">
+        <div className={`flex flex-1 flex-col ${compact ? 'px-2 pb-2 pt-2' : 'px-3 pb-3 pt-2.5 sm:px-3.5'}`}>
           {/* 名称允许两行：档案册里"物品叫什么"比整齐的单行截断更重要 */}
-          <p className="line-clamp-2 text-item font-semibold text-ink-primary">{name}</p>
+          <p className={`line-clamp-2 font-semibold text-ink-primary ${compact ? 'text-[13px] leading-tight' : 'text-item'}`}>{name}</p>
           <p className="mt-1.5 max-w-full truncate self-start rounded-pill bg-surface-sunken px-2 py-0.5 text-[11px] text-ink-tertiary">{p.subtitle}</p>
-          {tagNames.length > 0 && (
+          {!compact && tagNames.length > 0 && (
             <div className="mt-1.5 flex flex-wrap gap-1">
               {tagNames.slice(0, 2).map((t) => (
                 <TagChip key={t} name={t} size="sm" />
@@ -263,7 +273,7 @@ export default function ItemCard({
           aria-expanded={expanded}
           aria-controls={detailsId}
           aria-label={`${expanded ? '收起' : '展开'}${name}的详细信息`}
-          onClick={() => setExpanded(value => !value)}
+          onClick={() => (onExpandedChange ?? setLocalExpanded)(!expanded)}
         >
           <span className="flex h-7 w-7 items-center justify-center rounded-pill border border-line bg-chrome backdrop-blur-sm">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}>

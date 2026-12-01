@@ -31,7 +31,7 @@ async function call(
   return { status: response.status, payload: JSON.parse(await response.text()) }
 }
 
-describe('Worker ↔ client v2 protocol contract', () => {
+describe('Worker ↔ client v3 protocol contract', () => {
   const endpoints = [
     ['/api/sync/bootstrap', 'POST'],
     ['/api/sync/status', 'GET'],
@@ -84,7 +84,7 @@ describe('Worker ↔ client v2 protocol contract', () => {
             queueId: 'queue-item-1',
             entity: 'item',
             entityId: 'item-1',
-            payload: { name: '键盘', categoryId: 'c1', iconAssetId: 'preset-other', createdAt: 't', updatedAt: 't' },
+            payload: { name: '键盘', quantity: 3, wishRating: 4, photoAssetIds: ['photo-1'], categoryId: 'c1', iconAssetId: 'preset-other', createdAt: 't', updatedAt: 't' },
             deletedAt: null,
             clientUpdatedAt: '2026-10-09T00:00:00.000Z',
             baseRevision: 0,
@@ -100,10 +100,17 @@ describe('Worker ↔ client v2 protocol contract', () => {
       acceptedQueueIds: ['queue-item-1'],
     })
 
+    const invalid = await call(d1.db, '/api/sync/push', 'POST', {
+      protocolVersion: SYNC_PROTOCOL_VERSION, deviceId: 'device-a',
+      changes: [{ queueId: 'bad', entity: 'item', entityId: 'item-1', deletedAt: null,
+        clientUpdatedAt: 't', baseRevision: 1, payload: { quantity: 0 } }],
+    }, SECRET)
+    expect(invalid.status).toBe(400)
+
     const pull = await call(d1.db, `/api/sync/pull?protocolVersion=${SYNC_PROTOCOL_VERSION}&after=0&limit=100`, 'GET', undefined, SECRET)
     expect(pull.status).toBe(200)
     expect(pull.payload).toMatchObject({ protocolVersion: SYNC_PROTOCOL_VERSION, nextRevision: 1, hasMore: false })
-    expect(pull.payload).toMatchObject({ changes: [{ entity: 'item', entityId: 'item-1', revision: 1 }] })
+    expect(pull.payload).toMatchObject({ changes: [{ entity: 'item', entityId: 'item-1', revision: 1, payload: { quantity: 3, wishRating: 4, photoAssetIds: ['photo-1'] } }] })
   })
 
   it('old push request is explicitly rejected by the new Worker', async () => {

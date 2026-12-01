@@ -37,6 +37,17 @@ describe('filterAndSortItems：状态筛选 / 搜索 / 排序', () => {
     expect(ids(run({ status: 'disposed' }))).toEqual(['d1'])
   })
 
+  it('带心愿评分的在库物品同时出现于收纳与心愿，处置后退出心愿', () => {
+    const rated = [
+      makeItem({ id: 'a', status: 'owned', wishRating: 5 }),
+      makeItem({ id: 'b', status: 'owned', wishRating: 0 }),
+      makeItem({ id: 'c', status: 'disposed', wishRating: 5 }),
+    ]
+    const run = (status: 'wishlist' | 'owned') => filterAndSortItems(rated, [], [], [], { status }).map(i => i.id)
+    expect(run('wishlist')).toEqual(['a'])
+    expect(run('owned')).toEqual(['a', 'b'])
+  })
+
   it('搜索命中名称 / 分类 / 标签，且大小写无关', () => {
     expect(ids(run({ status: 'owned', query: '尼康' }))).toEqual(['i3'])
     expect(ids(run({ status: 'owned', query: 'Z FC' }))).toEqual(['i3'])
@@ -73,6 +84,17 @@ describe('filterAndSortItems：状态筛选 / 搜索 / 排序', () => {
     // 日均成本（降序）：
     // i1 ≈ ¥6000/642 天 ≈ ¥9.3/天  > i3 ≈ ¥6300/978 天 ≈ ¥6.4/天  > i2 ≈ ¥300/491 天 ≈ ¥0.6/天
     expect(ids(run({ status: 'owned', sort: 'daily' }))).toEqual(['i1', 'i3', 'i2'])
+  })
+
+  it.each(['cost', 'daily'] as const)('%s 按币种分组，人民币优先，各组独立降序', sort => {
+    const items = [
+      makeItem({ id: 'u1', currency: 'USD', purchasePriceCents: 900, purchaseDate: '2026-10-01' }),
+      makeItem({ id: 'c1', purchasePriceCents: 100, purchaseDate: '2026-10-01' }),
+      makeItem({ id: 'u2', currency: 'USD', purchasePriceCents: 4000, purchaseDate: '2026-10-01' }),
+      makeItem({ id: 'c2', currency: 'CNY', purchasePriceCents: 300, purchaseDate: '2026-10-01' }),
+    ]
+    const sorted = filterAndSortItems(items, [], [], [], { status: 'owned', sort, today: '2026-10-05' })
+    expect(sorted.map(item => item.id)).toEqual(['c2', 'c1', 'u2', 'u1'])
   })
 
   it('已出售物品按净成本参与排序', () => {

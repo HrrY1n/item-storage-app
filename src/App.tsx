@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createBrowserRouter, Outlet, Route, Routes, useLocation, type Location } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { itemPanelBackground } from './features/ui/itemPanelRouting'
+import { AssetUrlContext, useLibraryAssetUrls } from './features/data/hooks'
 import { initializeLocalData } from './db/initialize'
 import { requestPersistentStorage } from './services/pwa'
 import BottomNav from './components/BottomNav'
@@ -10,6 +11,8 @@ import { PwaUpdateProvider } from './features/pwa/PwaUpdateContext'
 import { SyncProvider } from './features/sync/SyncContext'
 import HomePage from './pages/HomePage'
 import ItemsListPage from './pages/ItemsListPage'
+import ContainersPage from './pages/ContainersPage'
+import CalendarPage from './pages/CalendarPage'
 import CategoriesPage from './pages/CategoriesPage'
 import CategoryDetailPage from './pages/CategoryDetailPage'
 import SearchPage from './pages/SearchPage'
@@ -87,6 +90,7 @@ function Boot() {
   const panelLocation = background ? location : exitingPanel
   const [ready, setReady] = useState(false)
   const [failed, setFailed] = useState(false)
+  const assetUrls = useLibraryAssetUrls()
   const { toast, show } = useToast()
 
   useEffect(() => {
@@ -116,33 +120,35 @@ function Boot() {
   if (!ready) return null
 
   return (
-    <>
+    <AssetUrlContext.Provider value={assetUrls}>
     {toast}
     <Routes location={background ?? location}>
       <Route element={<Layout />}>
-        <Route index element={<HomePage />} />
+        <Route index element={<HomePage covered={!!background} />} />
         <Route path="items" element={<ItemsListPage />} />
+        <Route path="containers" element={<ContainersPage />} />
+        <Route path="calendar" element={<CalendarPage />} />
         <Route path="categories" element={<CategoriesPage />} />
         <Route path="categories/:id" element={<CategoryDetailPage />} />
         <Route path="search" element={<SearchPage />} />
         <Route path="items/new" element={<ItemFormPage />} />
         <Route path="items/:id" element={<ItemDetailPage />} />
-        <Route path="items/:id/edit" element={<ItemFormPage />} />
+        <Route path="items/:id/edit" element={<ItemDetailPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="settings/categories" element={<CategoryManagePage />} />
         <Route path="settings/tags" element={<TagManagePage />} />
         <Route path="settings/icons" element={<IconLibraryPage />} />
-        <Route path="*" element={<HomePage />} />
+        <Route path="*" element={<HomePage covered={!!background} />} />
       </Route>
     </Routes>
     {panelLocation && <ItemPanel path={panelLocation.pathname} open={!!background} onExited={() => setExitingPanel(undefined)}>
       <Routes location={panelLocation}>
         <Route path="items/new" element={<ItemFormPage />} />
         <Route path="items/:id" element={<ItemDetailPage />} />
-        <Route path="items/:id/edit" element={<ItemFormPage />} />
+        <Route path="items/:id/edit" element={<ItemDetailPage />} />
       </Routes>
     </ItemPanel>}
-    </>
+    </AssetUrlContext.Provider>
   )
 }
 

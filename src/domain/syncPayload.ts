@@ -1,3 +1,4 @@
+import { readItemInventory, type ItemInventory } from './itemInventory'
 import { isAssetKind, type Asset, type Category, type Item, type ItemTag, type Tag } from './types'
 import { isDisposalMethod, isItemStatus } from './lifecycle'
 import { isPurchasePlatform } from './purchase'
@@ -27,7 +28,7 @@ import { isPurchasePlatform } from './purchase'
 export type SyncEntity = 'item' | 'category' | 'tag'
 
 /** 物品载荷：Item 的业务字段 + 内聚的标签关联 */
-export interface ItemPayload {
+export interface ItemPayload extends ItemInventory {
   name: string
   categoryId: string
   note: string
@@ -96,7 +97,10 @@ export interface AssetMetaPayload {
 /* ---------------------------------------------------------------------- */
 
 export function encodeItemPayload(item: Item, tagIds: string[]): ItemPayload {
+  const inventory = readItemInventory(item)
+  if (inventory === null) throw new Error('物品的库存或组件数据无效')
   return {
+    ...inventory,
     name: item.name,
     categoryId: item.categoryId,
     note: item.note,
@@ -186,7 +190,10 @@ export function decodeItemPayload(id: string, raw: unknown): Item | null {
     disposalMethod = p.disposalMethod
   }
 
+  const inventory = readItemInventory(p)
+  if (!inventory) return null
   const item: Item = {
+    ...inventory,
     id,
     name,
     categoryId: asString(p.categoryId) ?? '',

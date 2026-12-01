@@ -47,7 +47,7 @@ function buildManifest(snapshot: Snapshot, now: Date): BackupManifest {
     schemaVersion: BACKUP_SCHEMA_VERSION,
     exportVersion: APP_VERSION,
     exportedAt: now.toISOString(),
-    itemCount: snapshot.items.length,
+    itemCount: snapshot.items.filter(item => item.recordKind === undefined).length,
     categoryCount: snapshot.categories.length,
     tagCount: snapshot.tags.length,
     assetCount: snapshot.assets.length,

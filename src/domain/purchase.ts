@@ -1,3 +1,4 @@
+import { CURRENCY_SYMBOLS, type Currency } from './currency'
 import type { PurchasePlatform } from './types'
 
 /**
@@ -75,13 +76,16 @@ export function calculateOwnershipDays(
 export function calculateTotalCostCents(
   purchasePriceCents: number | null,
   additionalCostCents: number | null,
+  quantity = 1,
+  priceIsTotal = false,
 ): number | null {
   if (purchasePriceCents === null && additionalCostCents === null) return null
   const price = purchasePriceCents ?? 0
   const additional = additionalCostCents ?? 0
   if (!Number.isFinite(price) || !Number.isFinite(additional)) return null
   if (price < 0 || additional < 0) return null
-  return price + additional
+  const total = (priceIsTotal ? price : price * quantity) + additional
+  return Number.isSafeInteger(quantity) && quantity > 0 && Number.isSafeInteger(total) ? total : null
 }
 
 /**
@@ -108,14 +112,14 @@ export function calculateDailyCostCents(
  * 分 → ¥1,499.00
  * 负数（出售回本有余 = 实际收益）渲染为 `-¥5.00` 而不是 `¥-5.00`。
  */
-export function formatCents(cents: number): string {
+export function formatCents(cents: number, currency: Currency = 'CNY'): string {
   const yuan = cents / 100
   const abs = Math.abs(yuan)
   const body = abs.toLocaleString('zh-CN', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })
-  return `${cents < 0 ? '-' : ''}¥${body}`
+  return `${cents < 0 ? '-' : ''}${CURRENCY_SYMBOLS[currency]}${body}`
 }
 
 /**
@@ -123,24 +127,24 @@ export function formatCents(cents: number): string {
  * 满千元用小写 k，最多一位小数并省略尾零（¥1.6k）；小额保留两位（¥57.14）。
  * 只缩写展示文本，详情与所有计算继续使用原始金额。
  */
-export function formatCentsCompact(cents: number): string {
+export function formatCentsCompact(cents: number, currency: Currency = 'CNY'): string {
   const yuan = cents / 100
   const abs = Math.abs(yuan)
-  if (abs < 1000) return formatCents(cents)
+  if (abs < 1000) return formatCents(cents, currency)
   const body = (abs / 1000).toLocaleString('zh-CN', { maximumFractionDigits: 1, useGrouping: false })
-  return `${cents < 0 ? '-' : ''}¥${body}k`
+  return `${cents < 0 ? '-' : ''}${CURRENCY_SYMBOLS[currency]}${body}k`
 }
 
 /**
  * 卡片用金额：满千元复用 k 缩写，小额整元省略小数，非整元保留两位。
  * 精确值始终能在详情页看到；出售盈利的负成本照常带负号。
  */
-export function formatCentsCard(cents: number): string {
+export function formatCentsCard(cents: number, currency: Currency = 'CNY'): string {
   const yuan = cents / 100
   if (Math.abs(yuan) < 1000 && Number.isInteger(yuan)) {
-    return `${cents < 0 ? '-' : ''}¥${Math.abs(yuan).toLocaleString('zh-CN')}`
+    return `${cents < 0 ? '-' : ''}${CURRENCY_SYMBOLS[currency]}${Math.abs(yuan).toLocaleString('zh-CN')}`
   }
-  return formatCentsCompact(cents)
+  return formatCentsCompact(cents, currency)
 }
 
 /** YYYY-MM-DD → 2026年1月1日 */

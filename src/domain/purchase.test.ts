@@ -239,3 +239,9 @@ describe('formatCentsCard', () => {
     expect(centsToPriceInput(161_949)).toBe('1619.49')
   })
 })
+
+it('单价乘数量，总价保留原始分，附加费用仅计一次', () => {
+  expect(calculateTotalCostCents(101, 5, 3)).toBe(308)
+  expect(calculateTotalCostCents(101, 5, 3, true)).toBe(106)
+  expect(calculateTotalCostCents(Number.MAX_SAFE_INTEGER, null, 2)).toBeNull()
+})

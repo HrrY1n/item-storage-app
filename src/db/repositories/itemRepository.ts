@@ -1,3 +1,6 @@
+import { readItemInventory, MAX_QUANTITY, type ItemInventory } from '../../domain/itemInventory'
+import { calculateTotalCostCents } from '../../domain/purchase'
+import type { Asset } from '../../domain/types'
 import { ulid } from 'ulid'
 import { db } from '../db'
 import { markSyncDirty } from '../syncDirty'
@@ -10,7 +13,8 @@ import { restoreToOwnedFields, sanitizeLifecycle } from '../../domain/lifecycle'
  * 所有列表查询默认排除 soft-deleted。
  */
 
-export interface ItemInput {
+export interface ItemInput extends ItemInventory {
+  pendingAssets?: Asset[]
   name: string
   categoryId: string
   iconAssetId: string
@@ -32,7 +36,7 @@ export interface ItemInput {
   disposalNote: string | null
 }
 
-const notDeleted = (i: Item) => i.deletedAt === null
+const notDeleted = (i: Item) => i.deletedAt === null && i.recordKind === undefined
 
 /** 生命周期字段的写入一律经过规范化，保证不变量在数据层就被强制 */
 function lifeFields(input: ItemInput) {
@@ -45,7 +49,43 @@ function lifeFields(input: ItemInput) {
   })
 }
 
+function inventoryFields(input: ItemInput, existing?: Item): ItemInventory {
+  const inventory = readItemInventory(input)
+  if (!inventory || inventory.recordKind) throw new Error('数量、心愿程度或照片列表无效')
+  const quantity = inventory.quantity ?? existing?.quantity ?? 1
+  if ((input.purchasePriceCents !== null || input.additionalCostCents !== null) &&
+      calculateTotalCostCents(input.purchasePriceCents, input.additionalCostCents, quantity, input.purchasePriceIsTotal ?? existing?.purchasePriceIsTotal) === null) {
+    throw new Error('总金额超出可记录范围')
+  }
+  return inventory
+}
+
+async function saveDraftAssets(input: ItemInput, existing?: Item) {
+  const referenced = new Set([input.iconAssetId, ...(input.photoAssetIds ?? existing?.photoAssetIds ?? [])])
+  const pending = input.pendingAssets?.filter(asset => referenced.has(asset.id)) ?? []
+  if (pending.length) await db.assets.bulkAdd(pending)
+  if (existing?.iconAssetId === input.iconAssetId) return existing.sourceType
+  return (await db.assets.get(input.iconAssetId))?.kind ?? 'preset'
+}
+
 export const itemRepository = {
+  async adjustQuantity(id: string, delta: number): Promise<void> {
+    if (!Number.isSafeInteger(delta) || delta === 0) throw new Error('数量调整无效')
+    await db.transaction('rw', db.items, db.syncQueue, async tx => {
+      const item = await db.items.get(id)
+      if (!item || !notDeleted(item)) throw new Error('物品不存在')
+      const quantity = (item.quantity ?? 1) + delta
+      if (quantity < 1 || quantity > MAX_QUANTITY) throw new Error('数量超出范围')
+      if ((item.purchasePriceCents !== null || item.additionalCostCents !== null) &&
+          calculateTotalCostCents(item.purchasePriceCents, item.additionalCostCents, quantity, item.purchasePriceIsTotal) === null) {
+        throw new Error('总金额超出可记录范围')
+      }
+      await db.items.update(id, { quantity, updatedAt: new Date().toISOString() })
+      await syncRepository.enqueueWithTx('item', id, tx)
+    })
+    markSyncDirty()
+  },
+
   async listActive(): Promise<Item[]> {
     const all = await db.items.toArray()
     return all.filter(notDeleted).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
@@ -66,6 +106,7 @@ export const itemRepository = {
     const now = new Date().toISOString()
     const life = lifeFields(input)
     const item: Item = {
+      ...inventoryFields(input),
       id: ulid(),
       name,
       categoryId: input.categoryId,
@@ -88,7 +129,8 @@ export const itemRepository = {
     }
     // ⚠️ syncQueue 在同一个事务里：保证「业务写入成功但 outbox 没写」这种
     //    静默丢改动的窗口不存在（Phase 3B 步4硬要求）
-    await db.transaction('rw', [db.items, db.itemTags, db.syncQueue], async (tx) => {
+    await db.transaction('rw', [db.items, db.assets, db.itemTags, db.syncQueue], async (tx) => {
+      item.sourceType = await saveDraftAssets(input)
       await db.items.add(item)
       if (input.tagIds.length > 0) {
         await db.itemTags.bulkAdd(input.tagIds.map((tagId) => ({ itemId: item.id, tagId })))
@@ -105,10 +147,12 @@ export const itemRepository = {
     if (!name) throw new Error('名称不能为空')
     const now = new Date().toISOString()
     const life = lifeFields(input)
-    await db.transaction('rw', [db.items, db.itemTags, db.syncQueue], async (tx) => {
+    await db.transaction('rw', [db.items, db.assets, db.itemTags, db.syncQueue], async (tx) => {
       const existing = await db.items.get(id)
-      if (!existing || existing.deletedAt) throw new Error('物品不存在')
+      if (!existing || !notDeleted(existing)) throw new Error('物品不存在')
       await db.items.update(id, {
+        ...inventoryFields(input, existing),
+        sourceType: await saveDraftAssets(input, existing),
         name,
         categoryId: input.categoryId,
         note: input.note.trim(),

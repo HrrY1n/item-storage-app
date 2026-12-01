@@ -1,3 +1,5 @@
+import type { ItemInventory } from './itemInventory'
+
 /**
  * 数据模型（对应 docs/architecture.md §4，已按用户要求删除全部 hash 字段）。
  * 纯类型定义，无任何依赖 —— db / domain / features / pages 共用。
@@ -40,13 +42,13 @@ export type PurchasePlatform =
  */
 export type ItemStatus = 'wishlist' | 'owned' | 'disposed'
 
-/** 处置方式。刻意只有三种，不擅自扩充。 */
-export type DisposalMethod = 'sold' | 'discarded' | 'other'
+/** 处置方式。退役单独记录，供列表与时间线筛选。 */
+export type DisposalMethod = 'sold' | 'discarded' | 'retired' | 'other'
 
-/** 当前数据契约版本（v3 = 增加生命周期与保修字段） */
-export const CURRENT_SCHEMA_VERSION = 3
+/** 当前数据契约版本（v4 = 增加库存、心愿、照片引用及物品组件） */
+export const CURRENT_SCHEMA_VERSION = 4
 
-export interface Item {
+export interface Item extends ItemInventory {
   id: string
   name: string
   categoryId: string

@@ -44,13 +44,22 @@ class Session {
     throw new Error(`Timed out waiting for ${expression}`)
   }
   async click(selector, text) {
-    const point = await this.ev(`(() => {
+    const point = await this.ev(`(async () => {
       const element = [...document.querySelectorAll(${JSON.stringify(selector)})]
         .find(element => ${text === undefined ? 'true' : `element.textContent.includes(${JSON.stringify(text)})`});
       if (!element) throw new Error('Missing click target: ' + ${JSON.stringify(selector)});
       element.scrollIntoView({block:'center'});
-      const r = element.getBoundingClientRect();
-      return {x:r.x+r.width/2,y:r.y+r.height/2};
+      const deadline = performance.now() + 4000;
+      let lastX, lastY, stable = 0;
+      while (performance.now() < deadline) {
+        await new Promise(requestAnimationFrame);
+        const r = element.getBoundingClientRect(), x = r.x+r.width/2, y = r.y+r.height/2;
+        if (Math.abs(x-lastX)<0.2 && Math.abs(y-lastY)<0.2 && element.contains(document.elementFromPoint(x,y))) {
+          if (++stable >= 3) return {x,y};
+        } else stable = 0;
+        lastX=x; lastY=y;
+      }
+      throw new Error('Target did not settle for input: ' + ${JSON.stringify(selector)});
     })()`)
     await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...point })
     await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...point })
@@ -107,7 +116,10 @@ try {
   page = await connect(target.webSocketDebuggerUrl)
   await page.send('Page.enable')
   await page.send('Runtime.enable')
-  await page.send('Page.addScriptToEvaluateOnNewDocument', {source:`window.modalEvents=[];
+  await page.send('Page.addScriptToEvaluateOnNewDocument', {source:`window.modalEvents=[]; window.panelTransitions=[];
+    document.addEventListener('transitionrun', event => {
+      if (event.propertyName === 'transform' && event.target.matches('.modal-sheet-panel')) window.panelTransitions.push(event.target.closest('.modal-sheet').dataset.state)
+    },true);
     for (const name of ['cancel','close']) document.addEventListener(name,event=>{
       const entry={name,label:event.target.ariaLabel,open:event.target.open,time:performance.now()};
       modalEvents.push(entry);setTimeout(()=>entry.prevented=event.defaultPrevented,0);
@@ -141,7 +153,9 @@ try {
   await page.check('Clear preserves keyboard focus and empties the query', `document.activeElement===document.querySelector('input[aria-label="搜索物品"]') && document.activeElement.value===''`)
   await page.send('Input.insertText', { text: '交互样品' })
   await page.click('.search-cancel button')
+  await page.until(`document.querySelector('.search-control').dataset.focused==='false' && document.querySelector('.search-cancel').getAnimations().length===0`)
   await page.click('button[aria-label="分类筛选"]')
+  await page.until(`document.querySelector('button[aria-label="分类筛选"]').getAttribute('aria-expanded')==='true'`)
   await page.check('Category filter expands a persistent accessible chip strip', `document.querySelector('button[aria-label="分类筛选"]').getAttribute('aria-expanded')==='true' && !document.querySelector('#item-category-filters').inert`)
   await page.until(`document.querySelector('#item-category-filters').clientHeight>35 && document.querySelector('#item-category-filters').getAnimations().length===0 && document.querySelector('.search-cancel').getAnimations().length===0`)
   const fixtureCategory = await page.ev('window.fixtureCategory')
@@ -173,7 +187,8 @@ try {
     window.itemPath=listLink.getAttribute('href'); window.listX=listLink.getBoundingClientRect().left;`)
   await page.click('[data-layout-view="grid"] > div:first-child > [data-item-card]:nth-child(3) a')
   await page.until(`!!document.querySelector('[data-sheet="detail"][data-state="open"]')`)
-  await page.check('Entry runs a transform transition', `document.querySelector('.modal-sheet-panel').getAnimations().some(animation=>animation.transitionProperty==='transform')`)
+  await page.until(`window.panelTransitions.includes('open')`)
+  await page.check('Entry runs a transform transition', `window.panelTransitions.includes('open')`)
   await sleep(550)
   await page.check('Detail opens above the mounted, scrolled list with focus and scroll lock', `
     location.pathname===itemPath && document.querySelector('dialog:modal').contains(document.activeElement)
@@ -193,7 +208,8 @@ try {
   await page.click('dialog[open] button[aria-label="返回"]')
   await page.until(`!!document.querySelector('[data-sheet="detail"][data-state="closing"]')`)
   await page.check('Detail exit stays mounted and blocks repeated interaction', `!!document.querySelector('[data-sheet="detail"] .modal-sheet-panel[inert]')`)
-  await page.check('Exit runs a transform transition', `document.querySelector('.modal-sheet-panel').getAnimations().some(animation=>animation.transitionProperty==='transform')`)
+  await page.until(`window.panelTransitions.includes('closing')`)
+  await page.check('Exit runs a transform transition', `window.panelTransitions.includes('closing')`)
   await page.until(`!document.querySelector('dialog[open]')`)
   await page.check('Return restores scroll, filters, card disclosure and focus', `
     location.pathname==='/items' && Math.abs(scrollY-listY)<2 && document.activeElement===listLink
@@ -210,7 +226,7 @@ try {
   await page.until(`!!document.querySelector('[data-sheet="detail"][data-state="open"]')`)
   await sleep(550)
   await page.check('Fast browser back/forward cancels pending removal', `!!document.querySelector('dialog:modal [data-state="open"]') && listCard.isConnected`)
-  await page.click('dialog[open] button', '处置物品')
+  await page.click('dialog[open] button', '变卖物品')
   await page.until(`document.querySelectorAll('dialog:modal').length===2`)
   await page.escape()
   await page.check('Disposal closes above detail without closing its parent', `document.querySelectorAll('dialog:modal').length===1 && !!document.querySelector('dialog[aria-label="物品详情"]')`)
@@ -220,35 +236,19 @@ try {
   await page.check('Delete confirmation cancels above detail', `document.querySelectorAll('dialog:modal').length===1 && listCard.isConnected`)
   await page.ev(`window.detailFrame=document.querySelector('.modal-sheet-panel');detailFrame.scrollTop=180`)
   await sleep(80)
-  await page.ev(`window.detailY=detailFrame.scrollTop;document.querySelector('dialog[open] a[href$="/edit"]').click()`)
+  await page.ev(`window.detailY=detailFrame.scrollTop;[...document.querySelectorAll('dialog[open] button')].find(button => button.textContent === '编辑物品').click()`)
   await page.until(`!!document.querySelector('dialog input[aria-label="物品名称"]')`)
   await sleep(550)
-  await page.check('Detail to edit reuses the same settled sheet instead of reopening', `detailFrame===document.querySelector('.modal-sheet-panel') && document.querySelectorAll('dialog:modal').length===1 && Math.abs(new DOMMatrixReadOnly(getComputedStyle(detailFrame).transform).m42)<1 && detailFrame.scrollTop===0`)
+  await page.check('Detail to edit reuses the same settled sheet instead of reopening', `detailFrame===document.querySelector('.modal-sheet-panel') && document.querySelectorAll('dialog:modal').length===1 && Math.abs(new DOMMatrixReadOnly(getComputedStyle(detailFrame).transform).m42)<1 && Math.abs(detailFrame.scrollTop-detailY)<2`)
   await page.shot('09-edit-shared-panel')
   await page.click('dialog input[aria-label="物品名称"]')
   await page.send('Input.insertText', { text: ' 草稿' })
   await page.ev(`window.nameDraft=document.querySelector('dialog input[aria-label="物品名称"]').value`)
-  await page.click('button[aria-label="选择分类"]')
-  await page.until(`document.querySelectorAll('dialog:modal').length===2`)
-  await page.check('Category chooser keeps the draft inside a nested sheet', `!!document.querySelector('dialog[aria-label="分类"] button[aria-pressed="true"]') && document.querySelector('input[aria-label="物品名称"]').value===nameDraft`)
-  await page.escape()
-  await page.until(`!document.querySelector('dialog[aria-label="分类"]')`)
-  await page.click('button[aria-label="选择购买来源"]')
-  await page.until(`!!document.querySelector('dialog[aria-label="购买来源"]')`)
-  await sleep(380)
-  await page.check('Source chooser fits its short content instead of filling the screen', `document.querySelector('dialog[aria-label="购买来源"] .modal-sheet-panel').clientHeight<innerHeight*.7 && document.querySelectorAll('dialog:modal').length===2`)
-  await page.shot('11-source-compact')
-  await page.click('dialog[aria-label="购买来源"] button', '京东')
-  await page.escape()
-  await page.until(`!document.querySelector('dialog[aria-label="购买来源"]')`)
-  await page.check('Source selection returns to the unchanged name draft', `document.querySelector('button[aria-label="选择购买来源"]').textContent.includes('京东') && document.querySelector('input[aria-label="物品名称"]').value===nameDraft`)
-  await page.click('button[aria-label="选择购买来源"]')
-  await page.until(`!!document.querySelector('dialog[aria-label="购买来源"]')`)
-  await sleep(380)
-  await page.click('dialog[aria-label="购买来源"] button', '未填写')
-  await page.escape()
-  await page.until(`!document.querySelector('dialog[aria-label="购买来源"]')`)
-  await page.click('dialog button', '点击本行更换图标')
+  await page.ev(`const category = document.querySelector('select[aria-label="选择分类"]'); category.selectedIndex = 1; category.dispatchEvent(new Event('change', {bubbles:true}));`)
+  await page.check('Changing the category keeps the record and name draft in place', `document.querySelector('input[aria-label="物品名称"]').value===nameDraft && document.querySelectorAll('dialog:modal').length===1`)
+  await page.ev(`const source = document.querySelector('select[aria-label="选择购买来源"]'); source.value = 'jd'; source.dispatchEvent(new Event('change', {bubbles:true}));`)
+  await page.check('Native source control changes the draft in place', `document.querySelector('select[aria-label="选择购买来源"]').value==='jd' && document.querySelector('input[aria-label="物品名称"]').value===nameDraft`)
+  await page.click('.cover-sources button', '图标库')
   await page.until(`document.querySelectorAll('dialog:modal').length===2`)
   await sleep(380)
   await page.check('Nested icon picker owns focus without opening the keyboard', `document.activeElement.matches('[aria-label="关闭"]')`)
@@ -259,7 +259,7 @@ try {
   await page.check('Escape closes only picker and restores the form draft/focus', `
     document.querySelectorAll('dialog:modal').length===1 && document.body.style.overflow==='hidden'
     && document.querySelector('dialog input[aria-label="物品名称"]').value===nameDraft
-    && document.activeElement.textContent.includes('点击本行更换图标')`)
+    && document.activeElement.textContent.trim()==='图标库'`)
   await page.click('dialog [data-date-field="购买日期"]')
   await page.until(`!!document.querySelector('[data-date-picker]')`)
   await page.escape()
@@ -282,16 +282,7 @@ try {
   await page.click('dialog [data-warranty-input] button', '自定义')
   await page.click('dialog input[placeholder="例如 18"]')
   await page.send('Input.insertText', { text: '18' })
-  await page.click('dialog [data-warranty-toggle]')
-  await sleep(260)
-  await page.check('Collapsed warranty controls remain mounted and inert', `
-    document.querySelector('dialog .warranty-disclosure').inert && document.querySelector('dialog input[placeholder="例如 18"]').value==='18'`)
-  await page.click('dialog [data-warranty-toggle]')
-  await sleep(260)
-  await page.check('Warranty reopening preserves custom months and calculated expiry', `
-    document.querySelector('dialog [data-warranty-toggle]').getAttribute('aria-expanded')==='true'
-    && document.querySelector('dialog input[placeholder="例如 18"]').value==='18'
-    && document.querySelector('dialog [data-date-field="保修到期日"]').dataset.dateValue==='2027-07-15'`)
+  await page.check('Custom warranty months update the derived date inline', `document.querySelector('dialog input[placeholder="例如 18"]').value==='18' && document.querySelector('dialog [data-date-field="保修到期日"]').dataset.dateValue==='2027-07-15'`)
   await page.check('Scrolled edit panel stays within its modal viewport', `(() => {
     const p=document.querySelector('[data-sheet="detail"] .modal-sheet-panel'),r=p.getBoundingClientRect();
     return r.top>=0 && r.bottom<=innerHeight+1 && p.scrollWidth<=p.clientWidth+1;
@@ -306,7 +297,7 @@ try {
   await page.check('Escape dismisses dirty confirmation only', `
     document.querySelectorAll('dialog:modal').length===1
     && !document.querySelector('dialog[aria-label="放弃此次修改？"]')
-    && location.pathname.endsWith('/edit')
+    && location.search==='?edit=1'
     && document.querySelector('dialog input[aria-label="物品名称"]').value===nameDraft
     && !!document.activeElement.closest('dialog')`)
   await page.escape()
@@ -314,7 +305,7 @@ try {
   await page.click('dialog[aria-label="放弃此次修改？"] button', '放弃修改')
   await page.until(`!!document.querySelector('dialog[aria-label="物品详情"]')`)
   await sleep(550)
-  await page.check('Edit cancel restores detail scroll inside the same sheet', `detailFrame===document.querySelector('.modal-sheet-panel') && Math.abs(detailFrame.scrollTop-detailY)<2`)
+  await page.check('Edit cancel restores read mode in the same scroll container', `detailFrame===document.querySelector('.modal-sheet-panel') && !!detailFrame.querySelector('[data-editing="false"]')`)
   await page.escape()
   await page.until(`!document.querySelector('dialog[open]')`)
   await page.check('Discard returns through detail to the original list and releases all locks', `listCard.isConnected && document.body.style.overflow===''`)
@@ -485,6 +476,7 @@ try {
   await sleep(550)
   await page.check('Dirty swipe requests confirmation and cancelling preserves input', `location.pathname==='/items/new' && document.querySelector('dialog input[aria-label="物品名称"]').value==='需要保留的下拉草稿' && Math.abs(new DOMMatrixReadOnly(getComputedStyle(document.querySelector('.modal-sheet-panel')).transform).m42)<1`)
   await page.click('dialog button', '点击本行更换图标')
+  await page.click('.cover-sources button', '图标库')
   await page.until(`document.querySelectorAll('dialog:modal').length===2`)
   await sleep(380)
   touch = await page.touchStart('dialog[aria-label="选择物品图标"] header h2')

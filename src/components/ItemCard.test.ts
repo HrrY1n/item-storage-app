@@ -97,6 +97,13 @@ describe('per-card disclosure', () => {
     expect(new Set(ids).size).toBe(2)
   })
 
+  it('keeps retirement distinct from sale and shows the saved quantity', () => {
+    const html = renderCard({ status: 'disposed', disposalMethod: 'retired', disposedAt: TODAY, quantity: 3 })
+    expect(html).toContain('已退役')
+    expect(html).toContain('aria-label="数量 3"')
+    expect(html).not.toContain('出售回收')
+  })
+
   it('keeps overview summaries compact', () => {
     const html = renderCard({}, true)
     expect(html).not.toContain('aria-expanded')

@@ -11,6 +11,14 @@ export const assetRepository = {
     return db.assets.where('kind').equals('preset').toArray()
   },
 
+  async listForDisplay(): Promise<Asset[]> {
+    const items = await db.items.filter(item => !item.deletedAt).toArray()
+    const ids = new Set(items.flatMap(item => [item.iconAssetId, ...(item.photoAssetIds ?? [])]))
+    const customIds = [...ids].filter(id => !presetIconOfAssetId(id))
+    const [presets, custom] = await Promise.all([this.listPresets(), db.assets.bulkGet(customIds)])
+    return presets.concat(custom.filter((row): row is Asset => row !== undefined))
+  },
+
   async getById(id: string): Promise<Asset | undefined> {
     return db.assets.get(id)
   },
