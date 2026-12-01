@@ -111,12 +111,94 @@ const captureIosHaptics = page => page.send('Page.addScriptToEvaluateOnNewDocume
     }
   };
 ` })
+async function captureNativeTabs(page) {
+  await captureIosHaptics(page)
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `
+    const cap = window.Capacitor;
+    cap.PluginHeaders.push({name:'ItemTabBar', methods:[
+      {name:'addListener'}, {name:'removeListener'}, {name:'setState', rtype:'promise'}
+    ]});
+    let nextListener = 0;
+    const listeners = new Map();
+    window.tabStates = [];
+    window.pressTab = id => listeners.forEach(listener => listener({id}));
+    cap.nativeCallback = (plugin, method, input, listener) => {
+      if (plugin !== 'ItemTabBar' || input.eventName !== 'action') return;
+      if (method === 'removeListener') { listeners.delete(input.callbackId); return; }
+      if (method !== 'addListener') return;
+      const id = String(++nextListener);
+      listeners.set(id, listener);
+      return id;
+    };
+    const nativePromise = cap.nativePromise;
+    cap.nativePromise = async (plugin, method, input) => {
+      if (plugin !== 'ItemTabBar') return nativePromise(plugin, method, input);
+      if (method === 'setState') {
+        if (input.visible && window.rejectNativeTabs) throw new Error('Synthetic native bridge failure');
+        window.tabStates.push({...input, dialogOpen: !!document.querySelector('body > dialog[open]')});
+        return {supported:true};
+      }
+    };
+  ` })
+}
 await mkdir(OUT, { recursive: true })
 const field = 'input[aria-label="物品名称"]'
 const amount = 'input[placeholder^="0.00"]'
 const state = page => page.ev(`import('/src/db/repositories/syncRepository.ts').then(async ({syncRepository}) => {const s = await syncRepository.getState(); return {enabled:s.enabled, credentialsCleared:s.secret === null && s.keyId === null};})`)
 const enable = page => page.ev(`import('/src/db/repositories/syncRepository.ts').then(({syncRepository}) => syncRepository.initCredentials('synthetic-audit-secret-000000000000000000', 'audit-key', {enabled:true}))`)
 try {
+  await test('native tabs follow the committed router, leave sheets uncovered and recover from bridge failure', async page => {
+    await captureNativeTabs(page)
+    const selected = (id, visible = true) =>
+      `window.tabStates.at(-1)?.selected === ${JSON.stringify(id)} && window.tabStates.at(-1)?.visible === ${visible}`
+    const press = id => page.ev(`window.pressTab(${JSON.stringify(id)})`)
+    const webLabels = `[...document.querySelectorAll('.nav-links a')].map(a => a.textContent.trim())`
+    await page.nav('/')
+    await page.wait(selected('overview'), 'native overview')
+    assert.equal(await page.ev(`!!document.querySelector('.app-nav')`), false)
+    for (const [id, path] of [['items', '/items'], ['search', '/search'], ['overview', '/'], ['categories', '/categories']]) {
+      await press(id)
+      await page.wait(`location.pathname === ${JSON.stringify(path)} && ${selected(id)}`, 'native ' + id)
+    }
+    await page.wait(`window.hapticEvents.length === 4`, 'committed selection feedback')
+    const historyLength = await page.ev('history.length')
+    await press('categories')
+    assert.equal(await page.ev('history.length'), historyLength)
+    assert.deepEqual(await page.ev('window.hapticEvents'), Array(4).fill('selection'))
+
+    await page.wait(`!!document.querySelector('main button[aria-expanded]')`, 'category disclosure')
+    await page.ev(`document.querySelector('main button[aria-expanded]').click()`)
+    await page.ev(`document.querySelector('main .category-disclosure[data-open="true"] a').click()`)
+    await page.wait(`location.pathname.startsWith('/categories/') && ${selected('categories')}`, 'category child highlight')
+    const category = await page.ev('location.pathname')
+    await press('add')
+    await page.wait(`location.pathname === '/items/new' && !!document.querySelector(${JSON.stringify(field)}) && window.tabStates.at(-1)?.visible === false`, 'add sheet')
+    assert.equal(await page.ev('history.state.usr.itemBackground.pathname'), category)
+    await press('search')
+    assert.equal(await page.ev('location.pathname'), '/items/new')
+    await page.ev('history.back()')
+    await page.wait(`location.pathname === ${JSON.stringify(category)} && !document.querySelector('body > dialog[open]') && ${selected('categories')}`, 'add sheet dismissal')
+    assert.equal(await page.ev('window.tabStates.some(state => state.dialogOpen && state.visible)'), false)
+
+    await page.nav('/calendar')
+    await page.wait(selected(null), 'calendar with no selected tab')
+    await page.click('＋ 创建事件')
+    await page.wait(`!!document.querySelector('body > dialog[open]') && ${selected(null, false)}`, 'web sheet obscures native controls')
+    await press('overview')
+    assert.equal(await page.ev('location.pathname'), '/calendar')
+    await page.send('Input.dispatchKeyEvent', {type:'keyDown', key:'Escape', code:'Escape'})
+    await page.send('Input.dispatchKeyEvent', {type:'keyUp', key:'Escape', code:'Escape'})
+    await page.wait(`!document.querySelector('body > dialog[open]') && ${selected(null)}`, 'web sheet dismissal')
+    assert.equal(await page.ev('window.tabStates.some(state => state.dialogOpen && state.visible)'), false)
+
+    await page.ev('window.rejectNativeTabs = true')
+    await press('search')
+    await page.wait(`location.pathname === '/search' && !!document.querySelector('.nav-links a[href="/search"][aria-current="page"]')`, 'restored web navigation')
+    assert.deepEqual(await page.ev(webLabels), ['概览', '列表', '分类', '搜索'])
+    await page.click('列表', '.nav-links a')
+    await page.wait(`location.pathname === '/items'`, 'web links remain usable')
+    return { tabs:4, selectionFeedback:4, categoryChild:true, addReturn:true, dialogSuppression:true, bridgeFallback:true }
+  })
   await test('missing detail/edit finish loading and can return', async page => {
     for (const suffix of ['', '/edit']) {
       await page.nav('/items/audit-missing' + suffix)
@@ -322,6 +404,7 @@ try {
   await test('iPhone entry keeps cover and inventory drafts until saved back to the list', async page => {
     await captureIosHaptics(page)
     await page.nav('/')
+    assert.deepEqual(await page.ev(`[...document.querySelectorAll('nav .nav-links a')].map(a => a.textContent.trim())`), ['概览', '列表', '分类', '搜索'])
     await page.click('列表', 'nav .nav-links a')
     await page.wait(`location.pathname === '/items' && window.hapticEvents.length === 1`, 'selection feedback')
     await page.ev('history.back()')

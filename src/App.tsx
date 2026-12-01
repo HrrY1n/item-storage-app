@@ -24,6 +24,7 @@ import TagManagePage from './pages/TagManagePage'
 import IconLibraryPage from './pages/IconLibraryPage'
 import ItemPanel from './components/ItemPanel'
 import { tabMotionDirection } from './features/ui/navigationMotion'
+import { useNativeTabBar } from './features/ui/useNativeTabBar'
 import { dismissUpdateTransition, finishUpdateTransition } from './services/pwaUpdateTransition'
 import { useToast } from './components/Toast'
 
@@ -49,7 +50,7 @@ function isFormRoute(pathname: string): boolean {
   return pathname === '/items/new' || /^\/items\/[^/]+\/edit$/.test(pathname)
 }
 
-function Layout() {
+function Layout({ nativeTabBar }: { nativeTabBar: boolean }) {
   const { pathname } = useLocation()
   const route = useRef({ path: pathname, direction: 'none' })
   if (route.current.path !== pathname) route.current = { path: pathname, direction: tabMotionDirection(route.current.path, pathname) }
@@ -75,7 +76,7 @@ function Layout() {
       >
         <div key={pathname} className="route-content" data-direction={route.current.direction}><Outlet /></div>
       </main>
-      {showBottomNav && <BottomNav />}
+      {showBottomNav && !nativeTabBar && <BottomNav />}
       {/* 编辑期间提示等待；安全状态下交给跨页面的更新过渡。 */}
       <UpdateBanner />
     </div>
@@ -99,6 +100,7 @@ function Boot() {
   const panelLocation = background ? location : exitingPanel
   const [ready, setReady] = useState(false)
   const [failed, setFailed] = useState(false)
+  const nativeTabBar = useNativeTabBar(ready && !failed, Boolean(panelLocation))
   const assetUrls = useLibraryAssetUrls()
   const { toast, show } = useToast()
 
@@ -132,7 +134,7 @@ function Boot() {
     <AssetUrlContext.Provider value={assetUrls}>
     {toast}
     <Routes location={background ?? location}>
-      <Route element={<Layout />}>
+      <Route element={<Layout nativeTabBar={nativeTabBar} />}>
         <Route index element={<HomePage covered={!!background} />} />
         <Route path="items" element={<ItemsListPage />} />
         <Route path="containers" element={<Navigate to="/categories" replace />} />

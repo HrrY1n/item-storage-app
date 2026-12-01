@@ -11,7 +11,21 @@ import Vision
 
 final class ItemBridgeViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
+        if #available(iOS 26, *), UIDevice.current.userInterfaceIdiom == .phone, let webView {
+            // Keep SwiftUI controls alongside WebKit's own scroll and accessibility hierarchy.
+            let container = UIView(frame: webView.frame)
+            view = container
+            container.addSubview(webView)
+            webView.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                webView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                webView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+                webView.topAnchor.constraint(equalTo: container.topAnchor),
+                webView.bottomAnchor.constraint(equalTo: container.bottomAnchor)
+            ])
+        }
         bridge?.registerPluginInstance(ItemToolsPlugin())
+        bridge?.registerPluginInstance(ItemTabBarPlugin())
     }
 }
 
