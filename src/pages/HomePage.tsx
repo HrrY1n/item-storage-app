@@ -5,7 +5,7 @@ import { CURRENCIES, CURRENCY_LABELS, type Currency } from '../domain/currency'
 import { childrenOf } from '../domain/categoryTree'
 import { formatCents, formatCentsCompact, parseDateToDayNumber, todayString } from '../domain/purchase'
 import { categoryDistribution, dashboardStats, dailyCostOf, expiringWarranties, isOwned, WARRANTY_WARN_DAYS } from '../domain/lifecycle'
-import { useCategories, useContainerPaths, useItemTagLinks, useItems, usePresetAssetMap, useTags } from '../features/data/hooks'
+import { useCategories, useItemTagLinks, useItems, usePresetAssetMap, useTags } from '../features/data/hooks'
 import { categoryNameOf, computeCategoryCounts, tagNamesOf } from '../features/data/viewModels'
 import OverviewCamera from '../components/OverviewCamera'
 import ItemCard from '../components/ItemCard'
@@ -62,7 +62,6 @@ function OverviewDistribution({ slices, group, setGroup }: {
 export default function HomePage({ covered = false }: { covered?: boolean }) {
   const location = useLocation()
   const navigate = useNavigate()
-  const paths = useContainerPaths()
   const [hideAmounts, setHideAmounts] = useState(false)
   const [preferredCurrency, setPreferredCurrency] = useState<Currency>('CNY')
   const [distributionGroup, setDistributionGroup] = useState<'root' | 'leaf'>('leaf')
@@ -114,7 +113,6 @@ export default function HomePage({ covered = false }: { covered?: boolean }) {
     return pricedInCurrency.reduce((sum, item) => sum + (item.purchaseDate && item.purchaseDate <= date ? dailyCostOf(item, date) ?? 0 : 0), 0)
   })
   const weeklyPeak = Math.max(1, ...weekly)
-  const containerItems = owned.filter(item => Boolean(item.containerPath)).length
 
   const chooseDisplayItems = () => {
     setDraftIds(displayItems.map(item => item.id))
@@ -137,7 +135,7 @@ export default function HomePage({ covered = false }: { covered?: boolean }) {
       <header className="overview-head">
         <div className="min-w-0"><p className="text-[11px] font-semibold tracking-[.09em] text-ink-tertiary">物品库</p><h1 className="text-[31px] font-bold leading-tight text-ink-primary">概览</h1></div>
         <div className="overview-tools">
-          <Link to="/categories" aria-label="分类"><svg viewBox="0 0 24 24"><rect x="7" y="7" width="14" height="13" rx="2"/><path d="m7 16-3 1.1-1.7-12L16 3.4l.5 3"/></svg></Link>
+          <Link to="/calendar" aria-label="查看日历"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v5m10-5v5M3 11h18"/></svg></Link>
           {hasNativeItemTools() ? <button type="button" aria-label="扫描物品二维码" onClick={async () => {
             try {
               const id = await scanItemQRCode()
@@ -145,7 +143,7 @@ export default function HomePage({ covered = false }: { covered?: boolean }) {
               if (items.some(item => item.id === id)) navigate('/items/'+encodeURIComponent(id), {state: {itemBackground: location}})
               else show('物品库中没有这张二维码对应的物品')
             } catch (error) { show(error instanceof Error ? error.message : '无法识别二维码') }
-          }}><svg viewBox="0 0 24 24"><path d="M9 3H5a2 2 0 0 0-2 2v4m12-6h4a2 2 0 0 1 2 2v4M3 15v4a2 2 0 0 0 2 2h4m6 0h4a2 2 0 0 0 2-2v-4M7 12h10"/></svg></button> : <Link to="/calendar" aria-label="查看日历"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v5m10-5v5M3 11h18"/></svg></Link>}
+          }}><svg viewBox="0 0 24 24"><path d="M9 3H5a2 2 0 0 0-2 2v4m12-6h4a2 2 0 0 1 2 2v4M3 15v4a2 2 0 0 0 2 2h4m6 0h4a2 2 0 0 0 2-2v-4M7 12h10"/></svg></button> : <Link to="/categories" aria-label="分类"><svg viewBox="0 0 24 24"><rect x="7" y="7" width="14" height="13" rx="2"/><path d="m7 16-3 1.1-1.7-12L16 3.4l.5 3"/></svg></Link>}
           <Link to="/search" aria-label="搜索物品"><svg viewBox="0 0 24 24"><circle cx="10.4" cy="10.4" r="6.8"/><path d="m16 16 5 5"/></svg></Link>
           <Link to="/settings" aria-label="设置"><svg viewBox="0 0 24 24"><path d="m9 3-.6 2.1-2 .9-1.9-.8-2 3.5 1.6 1.5v2.7l-1.6 1.5 2 3.5 2-.8 2 1 .5 2h4l.7-2 2-1 1.9.8 2-3.5-1.5-1.5v-2.7l1.5-1.5-2-3.5-2 .8-2-1-.5-2z"/><circle cx="11.3" cy="11.6" r="3.1"/></svg></Link>
         </div>
@@ -178,7 +176,7 @@ export default function HomePage({ covered = false }: { covered?: boolean }) {
             </div>
             <div className="overview-counts">
               <Link to="/items" aria-label={`共 ${items.length} 件物品`}><span>⬡ &nbsp;总物品</span><strong>{items.length}</strong><span className="sr-only">共 {items.length} 件物品</span></Link>
-              <Link to="/containers"><span>▣ &nbsp;总容器</span><strong>{paths?.length ?? 0}</strong></Link>
+              <Link to="/categories"><span>分类</span><strong>{categories.length}</strong></Link>
             </div>
           </section>
 
@@ -216,9 +214,6 @@ export default function HomePage({ covered = false }: { covered?: boolean }) {
             </dl>
             {stats.saleCount > 0 && <p className="text-secondary text-ink-secondary">累计出售回收 · {hideAmounts ? '••••' : formatCents(stats.saleProceedsCents ?? 0, currency)}</p>}
           </section>
-          <div className="overview-subhead"><h2>容器使用率</h2><Link to="/containers">查看全部 ↗</Link></div>
-          <Link to="/containers" className="overview-reminder"><span aria-hidden="true">▣</span><div>
-            <strong>{paths?.length ? `${containerItems} 件已归入容器` : '暂无容器数据'}</strong><p>{paths?.length ? `共 ${paths.length} 个容器` : '创建容器后可查看使用情况'}</p></div></Link>
           <div className="overview-subhead"><h2 id="recent-items-title">最近添加</h2><Link to="/items">查看全部 ↗</Link></div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
             {recent.map(item => <ItemCard key={item.id} to={`/items/${item.id}`} name={item.name} item={item} today={today} summary

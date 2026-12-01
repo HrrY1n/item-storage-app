@@ -1,4 +1,4 @@
-const tabs = ['/', '/items', '/containers', '/calendar', '/categories', '/search', '/settings']
+const tabs = ['/', '/items', '/categories', '/search', '/settings']
 
 export function tabMotionDirection(from: string, to: string): 'forward' | 'back' | 'none' {
   const previous = tabs.indexOf(from), next = tabs.indexOf(to)

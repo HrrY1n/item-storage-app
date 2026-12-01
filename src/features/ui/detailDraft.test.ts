@@ -28,4 +28,11 @@ describe('detail draft', () => {
     expect(buildDetailInput(owned, draft, assets).usageCount).toBeNull()
     expect(validateDetailDraft({ ...draft, price: '12.' })).toContain('购买单价')
   })
+  it('leaves the stored container path untouched when editing an older item', () => {
+    const item = { ...owned, containerPath: '书房/抽屉' }
+    const draft = { ...detailDraft(item, []), name: '新名称' }
+    const update = buildDetailInput(item, draft, [])
+    expect(update).not.toHaveProperty('containerPath')
+    expect({ ...item, ...update }).toMatchObject({ name: '新名称', containerPath: '书房/抽屉' })
+  })
 })

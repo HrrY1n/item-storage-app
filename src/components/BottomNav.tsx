@@ -20,18 +20,31 @@ function ListIcon({ active }: { active: boolean }) {
   )
 }
 
-function ContainerIcon({ active }: { active: boolean }) {
-  return <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={active ? 2.1 : 1.7} strokeLinejoin="round"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5"/></svg>
+function GridIcon({ active }: { active: boolean }) {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={active ? 2.1 : 1.7} strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3.5" y="3.5" width="7" height="7" rx="2" />
+      <rect x="13.5" y="3.5" width="7" height="7" rx="2" />
+      <rect x="3.5" y="13.5" width="7" height="7" rx="2" />
+      <rect x="13.5" y="13.5" width="7" height="7" rx="2" />
+    </svg>
+  )
 }
-function CalendarIcon({ active }: { active: boolean }) {
-  return <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={active ? 2.1 : 1.7}><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2v4m8-4v4M7 13h2m2 0h2m2 0h2m-10 4h2m2 0h2"/></svg>
+
+function SearchIcon({ active }: { active: boolean }) {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={active ? 2.1 : 1.7} strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.8-3.8" />
+    </svg>
+  )
 }
 
 const tabs = [
   { to: '/', label: '概览', Icon: OverviewIcon, end: true },
   { to: '/items', label: '列表', Icon: ListIcon, end: false },
-  { to: '/containers', label: '容器', Icon: ContainerIcon, end: false },
-  { to: '/calendar', label: '日历', Icon: CalendarIcon, end: false },
+  { to: '/categories', label: '分类', Icon: GridIcon, end: false },
+  { to: '/search', label: '搜索', Icon: SearchIcon, end: false },
 ]
 
 /** 手机底栏、桌面侧栏共用同一组入口。 */

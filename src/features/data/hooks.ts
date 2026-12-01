@@ -20,10 +20,6 @@ export function useItem(id: string | undefined): Item | null | undefined {
   return useLiveQuery(async () => id ? (await itemRepository.getActive(id)) ?? null : null, [id])
 }
 
-export function useContainerPaths(): string[] | undefined {
-  return useLiveQuery(() => organizerRepository.containerPaths(), [])
-}
-
 export function useCalendarEvents(): Item[] | undefined {
   return useLiveQuery(() => organizerRepository.events(), [])
 }

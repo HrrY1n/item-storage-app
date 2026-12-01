@@ -97,7 +97,7 @@ const seed = page => page.ev(`(async () => {
   const { db } = await import('/src/db/db.ts');
   const { itemRepository } = await import('/src/db/repositories/itemRepository.ts');
   const category = (await db.categories.toArray()).find(category => category.parentId && !category.deletedAt);
-  const item = await itemRepository.create({ name: '审计夹具', categoryId: category.id, iconAssetId: 'preset-other', note: '', tagIds: [], status: 'owned', purchaseDate: '2026-10-20', purchasePriceCents: 12345, additionalCostCents: null, purchasePlatform: null, warrantyExpiresAt: null, disposedAt: null, disposalMethod: null, salePriceCents: null, disposalNote: null });
+  const item = await itemRepository.create({ name: '审计夹具', categoryId: category.id, iconAssetId: 'preset-other', note: '', tagIds: [], status: 'owned', containerPath: '测试房间/抽屉', purchaseDate: '2026-10-20', purchasePriceCents: 12345, additionalCostCents: null, purchasePlatform: null, warrantyExpiresAt: null, disposedAt: null, disposalMethod: null, salePriceCents: null, disposalNote: null });
   return item.id;
 })()`)
 const item = (page, id) => page.ev(`import('/src/db/db.ts').then(({db}) => db.items.get(${JSON.stringify(id)}))`)
@@ -279,6 +279,7 @@ try {
     await page.click('保存','header button')
     await page.wait(`document.querySelector('[data-record-section="note"]')?.textContent.includes('快取柜')`, 'saved component')
     assert.equal((await item(page,id)).currency, 'EUR')
+    assert.equal((await item(page,id)).containerPath, '测试房间/抽屉')
     assert(await page.ev(`document.querySelector('[data-record-section="purchase"]').textContent.includes('€246.90')`))
     await menu()
     await page.click('分享物品卡片','dialog[aria-label="物品操作"] button')
@@ -321,9 +322,7 @@ try {
     await page.click('总价模式', 'label')
     await page.wait(`document.querySelector('input[aria-label="购买总价"]')?.value === '10.01'`, 'exact whole order')
     await page.ev(`document.querySelector('button[aria-label="心愿度 5 分"]').click()`)
-    await page.ev(`document.querySelector('button[aria-label="选择存放容器"]').click()`)
-    await page.fill('input[placeholder^="例如 家"]', '工作室/第一格')
-    await page.click('完成', 'dialog[aria-label="存放容器"] button')
+    assert.equal(await page.ev(`!!document.querySelector('button[aria-label="选择存放容器"]')`), false)
     const drafts = await page.ev(`import('/src/db/db.ts').then(async ({db}) => [await db.items.count(), await db.assets.where('kind').equals('from_photo').count()])`)
     assert.deepEqual(drafts, [0, 0])
     await page.click('保存', 'header button')
@@ -331,9 +330,9 @@ try {
     const saved = await page.ev(`import('/src/db/db.ts').then(async ({db}) => {
       const [row] = await db.items.toArray()
       return {quantity:row.quantity, price:row.purchasePriceCents, totalMode:row.purchasePriceIsTotal, rating:row.wishRating,
-        status:row.status, container:row.containerPath, hasCover:(await db.assets.get(row.iconAssetId))?.blob?.size > 0}
+        status:row.status, hasContainer:'containerPath' in row, hasCover:(await db.assets.get(row.iconAssetId))?.blob?.size > 0}
     })`)
-    assert.deepEqual(saved, {quantity:2, price:1001, totalMode:true, rating:5, status:'owned', container:'工作室/第一格', hasCover:true})
+    assert.deepEqual(saved, {quantity:2, price:1001, totalMode:true, rating:5, status:'owned', hasContainer:false, hasCover:true})
     return { draftsStayedLocalToForm:true, exactTotal:true, ratingAndPriceCoexist:true, savedToList:true }
   })
   await test('whole-document reload and back ask before losing a draft', async page => {

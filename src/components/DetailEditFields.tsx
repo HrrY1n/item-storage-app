@@ -1,9 +1,8 @@
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import type { Category, Tag } from '../domain/types'
 import { categoryPath } from '../domain/categoryTree'
 import { isPurchasePlatform, platformLabel, PURCHASE_PLATFORMS, todayString } from '../domain/purchase'
 import { tagRepository } from '../db/repositories/tagRepository'
-import { useContainerPaths } from '../features/data/hooks'
 import type { DetailDraft } from '../features/ui/detailDraft'
 import QuantityPriceFields from './QuantityPriceFields'
 import DateField from './DateField'
@@ -14,8 +13,6 @@ export const editInput = 'min-h-11 w-full rounded-control border border-line bg-
 export function DetailPurchaseFields({ draft, patch, categories }: {
   draft: DetailDraft; patch: (fields: Partial<DetailDraft>) => void; categories: Category[]
 }) {
-  const containers = useContainerPaths() ?? []
-  const optionsId = useId()
   return <div className="grid grid-cols-2 gap-3">
     <label className="text-caption text-ink-tertiary">分类
       <select aria-label="选择分类" className={editInput} value={draft.categoryId} onChange={e => patch({ categoryId: e.target.value })}>
@@ -32,9 +29,6 @@ export function DetailPurchaseFields({ draft, patch, categories }: {
       currency={draft.currency} setCurrency={currency => patch({ currency })}
       priceText={draft.price} setPriceText={price => patch({ price })} priceIsTotal={draft.priceIsTotal} setPriceIsTotal={priceIsTotal => patch({ priceIsTotal })} includePrice /></div>
     <div className="col-span-2"><p className="mb-1 text-caption text-ink-tertiary">购买日期</p><DateField label="购买日期" value={draft.date} max={todayString()} onChange={date => patch({ date })} /></div>
-    <label className="text-caption text-ink-tertiary">收纳位置<input className={editInput} list={optionsId} maxLength={256} placeholder="书房/书架" value={draft.containerPath} onChange={e => patch({ containerPath: e.target.value })} />
-      <datalist id={optionsId}>{containers.map(path => <option key={path} value={path} />)}</datalist>
-    </label>
     <div className="col-span-2"><p className="mb-1 text-caption text-ink-tertiary">物品到期日</p><DateField label="物品到期日" value={draft.expiresOn} onChange={expiresOn => patch({ expiresOn })} /></div>
     <div className="col-span-2 flex items-center gap-1" role="group" aria-label="心愿程度">
       <span className="mr-auto text-caption text-ink-tertiary">心愿程度</span>

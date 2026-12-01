@@ -5,14 +5,19 @@ import { organizerRepository } from './organizerRepository'
 import { itemRepository } from './itemRepository'
 import { decodeItemPayload, encodeItemPayload } from '../../domain/syncPayload'
 import { buildBackupArchive, readAndValidateBackup } from '../../services/backupService'
+import { makeItem } from '../../test/fixtures'
 
 beforeEach(async () => { await db.items.clear(); await db.syncQueue.clear() })
 
-it('空容器、嵌套容器和日历事件经备份与同步载荷往返，独立于物品计数', async () => {
-  await Promise.all([organizerRepository.createContainer('客厅/抽屉'), organizerRepository.createContainer(' 客厅 / 抽屉 ')])
+it('保留已有容器和日历事件的备份与同步记录，两者都不计入物品', async () => {
+  const legacyContainer = makeItem({
+    id: 'container:客厅/抽屉', recordKind: 'container', name: '抽屉', categoryId: '', containerPath: '客厅/抽屉',
+  })
+  await db.items.add(legacyContainer)
   await organizerRepository.createEvent('换滤芯', '2026-12-02')
-  expect(await organizerRepository.containerPaths()).toEqual(['客厅','客厅/抽屉'])
   expect(await itemRepository.listActive()).toHaveLength(0)
+  expect(await itemRepository.getActive(legacyContainer.id)).toBeUndefined()
+  expect(decodeItemPayload(legacyContainer.id, encodeItemPayload(legacyContainer, []))).toEqual(legacyContainer)
   const event = (await organizerRepository.events())[0]!
   expect(encodeItemPayload(event, [])).toMatchObject({recordKind:'calendarEvent', scheduledOn:'2026-12-02'})
   expect(decodeItemPayload(event.id, encodeItemPayload(event, []))).toEqual(event)

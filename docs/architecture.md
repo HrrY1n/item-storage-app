@@ -92,7 +92,7 @@ Boot 通过 `initializeLocalData` 检查本机完成标记；已完成且应用�
 3. 更新 repository、seed、backup 校验/迁移、相关页面和测试。
 4. 用旧库 migration、CRUD、备份恢复和 `npm run typecheck`/`npm test` 验证。
 
-容器定义和自建日历事件使用带有 recordKind 的独立库存记录，经既有 item 通道备份、同步和软删除。物品查询排除这两类记录。真实容器路径可以包含多级，空容器也可独立保存。
+自建日历事件使用 `recordKind: 'calendarEvent'`，通过物品通道备份、同步和软删除。备份和同步也保留旧版的容器记录及物品上的 `containerPath`。物品列表和计数均排除日历事件与历史容器记录。
 
 录入金额保存在本币，缺省人民币。资产汇总按选中的币种计算；同一物品的原价、附加费用和处置收入使用同一币种。
 

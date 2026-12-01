@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { createBrowserRouter, Outlet, Route, Routes, useLocation, type Location } from 'react-router'
+import { createBrowserRouter, Navigate, Outlet, Route, Routes, useLocation, type Location } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { itemPanelBackground } from './features/ui/itemPanelRouting'
 import { AssetUrlContext, useLibraryAssetUrls } from './features/data/hooks'
@@ -11,7 +11,6 @@ import { PwaUpdateProvider } from './features/pwa/PwaUpdateContext'
 import { SyncProvider } from './features/sync/SyncContext'
 import HomePage from './pages/HomePage'
 import ItemsListPage from './pages/ItemsListPage'
-import ContainersPage from './pages/ContainersPage'
 import CalendarPage from './pages/CalendarPage'
 import CategoriesPage from './pages/CategoriesPage'
 import CategoryDetailPage from './pages/CategoryDetailPage'
@@ -126,7 +125,7 @@ function Boot() {
       <Route element={<Layout />}>
         <Route index element={<HomePage covered={!!background} />} />
         <Route path="items" element={<ItemsListPage />} />
-        <Route path="containers" element={<ContainersPage />} />
+        <Route path="containers" element={<Navigate to="/categories" replace />} />
         <Route path="calendar" element={<CalendarPage />} />
         <Route path="categories" element={<CategoriesPage />} />
         <Route path="categories/:id" element={<CategoryDetailPage />} />

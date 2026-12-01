@@ -20,7 +20,6 @@ import {
 } from '../domain/purchase'
 import {
   useCategories,
-  useContainerPaths,
   usePresetAssetMap,
   useTags,
 } from '../features/data/hooks'
@@ -110,7 +109,7 @@ function ChipButton({
 }
 
 function FieldTile({label, value, symbol, onClick}: {label: string; value: string; symbol: string; onClick?: () => void}) {
-  return <button type="button" aria-label={'选择' + label} disabled={!onClick} onClick={onClick} className="form-field-button">
+  return <button type="button" aria-label={'选择' + label} disabled={!onClick} onClick={onClick} className="form-field-button last:odd:col-span-2">
     <span className="mb-2 flex justify-between"><span className="grid h-7 w-7 place-items-center rounded-full bg-accent-soft font-bold text-accent" aria-hidden>{symbol}</span>{onClick && <span className="text-ink-faint" aria-hidden>›</span>}</span>
     <span className="block text-caption text-ink-tertiary">{label}</span><span className="block truncate text-item text-ink-primary">{value}</span>
   </button>
@@ -124,7 +123,6 @@ export default function ItemFormPage() {
 
   const categories = useCategories()
   const tags = useTags()
-  const containers = useContainerPaths() ?? []
   const assetMap = usePresetAssetMap()
 
   const [recognized] = useState(() => {
@@ -145,9 +143,6 @@ export default function ItemFormPage() {
   const [mediaBusy, setMediaBusy] = useState(false)
   const [recognitionOpen, setRecognitionOpen] = useState(location.state?.openRecognition === true)
   const [statusOpen, setStatusOpen] = useState(false)
-  const [containerOpen, setContainerOpen] = useState(false)
-  const [containerPath, setContainerPath] = useState<string>(typeof location.state?.containerPath === 'string' ? location.state.containerPath.slice(0, 256) : '')
-  const [containerDraft, setContainerDraft] = useState('')
   const [expiresOn, setExpiresOn] = useState('')
   const [usageCount, setUsageCount] = useState<number | null>(null)
   const [currency, setCurrency] = useState<Currency>('CNY')
@@ -210,7 +205,7 @@ export default function ItemFormPage() {
   const formSnapshot = () =>
     JSON.stringify({
       name: name.trim(),
-      photoAssetIds, quantity, wishRating, currency, containerPath, expiresOn, usageCount, priceIsTotal,
+      photoAssetIds, quantity, wishRating, currency, expiresOn, usageCount, priceIsTotal,
       iconAssetId,
       categoryId,
       tagIds: [...tagIds].sort(),
@@ -238,7 +233,7 @@ export default function ItemFormPage() {
   }, [
     name,
     iconAssetId,
-    photoAssetIds, quantity, wishRating, currency, containerPath, expiresOn, usageCount, priceIsTotal,
+    photoAssetIds, quantity, wishRating, currency, expiresOn, usageCount, priceIsTotal,
     categoryId,
     tagIds,
     note,
@@ -338,7 +333,7 @@ export default function ItemFormPage() {
     }
     const input = {
       name, categoryId: categoryId!, iconAssetId, note, tagIds, quantity, wishRating, photoAssetIds,
-      currency, containerPath: containerPath.trim(), expiresOn, usageCount, purchasePriceIsTotal: priceIsTotal,
+      currency, expiresOn, usageCount, purchasePriceIsTotal: priceIsTotal,
       pendingAssets: pendingAssets.filter(asset => iconAssetId === asset.id || photoAssetIds.includes(asset.id)),
       ...purchase,
     }
@@ -394,7 +389,6 @@ export default function ItemFormPage() {
           <FieldTile label="分类" value={categoryLabel} symbol="⌂" onClick={() => setCategoryOpen(true)}/>
           <FieldTile label="状态" value={chosenStatusLabel} symbol="✓" onClick={() => setStatusOpen(true)}/>
           {status !== 'wishlist' && <FieldTile label="购买来源" value={purchasePlatform ? platformLabel(purchasePlatform) : '请选择'} symbol="▣" onClick={() => setSourceOpen(true)}/>}
-          <FieldTile label="存放容器" value={containerPath || '请选择'} symbol="▦" onClick={() => {setContainerDraft(containerPath); setContainerOpen(true)}}/>
         </div>
         <section className="rounded-card bg-surface px-4 pb-2">
           <FormRow>
@@ -571,16 +565,6 @@ export default function ItemFormPage() {
         <div className="p-5"><h2 className="mb-3 text-section">物品状态</h2>
           <div className="flex gap-2">{(['owned','wishlist'] as const).map(value => <ChipButton key={value} label={ITEM_STATUS_LABELS[value]} selected={status === value}
             onClick={() => {setStatus(value); setStatusOpen(false)}} />)}</div>
-        </div>
-      </ModalSheet>
-      <ModalSheet open={containerOpen} label="存放容器" variant="picker" size="compact" onClose={() => setContainerOpen(false)}>
-        <div className="min-h-0 overflow-auto p-5"><h2 className="mb-3 text-section">存放容器</h2>
-          <label className="text-caption text-ink-secondary">容器路径
-            <input value={containerDraft} maxLength={256} placeholder="例如 家 / 客厅 / 抽屉" onChange={e => setContainerDraft(e.target.value)}
-              className="my-2 block h-11 w-full rounded-control bg-surface-sunken px-3 text-base text-ink-primary" /></label>
-          <div className="my-2 flex flex-wrap gap-2"><ChipButton label="无容器" selected={!containerDraft} onClick={() => setContainerDraft('')} />
-            {containers.map(path => <ChipButton key={path} label={path} selected={containerDraft === path} onClick={() => setContainerDraft(path)}/>)}</div>
-          <button type="button" className="mt-3 h-11 w-full rounded-control bg-accent text-ink-inverse" onClick={() => {setContainerPath(containerDraft.trim()); setContainerOpen(false)}}>完成</button>
         </div>
       </ModalSheet>
 

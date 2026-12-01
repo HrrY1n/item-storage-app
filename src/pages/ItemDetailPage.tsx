@@ -215,7 +215,6 @@ function ItemRecord({ item, categories, tags, tagIds, assetMap, panel, active, e
       {gross != null && <Spec label="总投入">{money(gross)}</Spec>}
       {item.purchaseDate && <Spec label="购入时间">{formatPurchaseDate(item.purchaseDate)}</Spec>}
       {item.purchasePlatform && <Spec label="购买来源">{platformLabel(item.purchasePlatform)}</Spec>}
-      {!!item.containerPath && <Spec label="收纳位置">{item.containerPath}</Spec>}
       {!!item.expiresOn && <Spec label="物品到期日">{formatPurchaseDate(item.expiresOn)}</Spec>}
       {!!item.wishRating && <Spec label="心愿程度"><span className="text-danger">{'♥'.repeat(item.wishRating)}</span> {item.wishRating}/5</Spec>}
     </>,
