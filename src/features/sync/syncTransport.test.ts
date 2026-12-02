@@ -93,7 +93,7 @@ describe('请求头与错误分类', () => {
     const { host, received } = makeHost({ status: 200 })
     const transport = new SyncTransport(host, config)
     await transport.status()
-    expect(received[0]!.url).toContain('/api/sync/status')
+    expect(new URL(received[0]!.url).searchParams.get('protocolVersion')).toBe(String(SYNC_PROTOCOL_VERSION))
     expect(received[0]!.init.headers.Authorization).toBeTruthy()
   })
 
@@ -212,6 +212,16 @@ describe('v2 成功响应校验', () => {
       { queueId: 'q-2', entity: 'item', entityId: 'i2', payload: {}, deletedAt: null, clientUpdatedAt: 't', baseRevision: 0 },
     ])
     expect(result).toEqual({ ok: false, kind: 'protocol' })
+  })
+
+  it('拒绝带有越界数量的远端物品，不推进游标', async () => {
+    const host: TransportHost = { isOnline: () => true, now: () => 0,
+      fetch: async () => ({ status: 200, text: async () => JSON.stringify({
+        protocolVersion: SYNC_PROTOCOL_VERSION, nextRevision: 1, hasMore: false,
+        changes: [{ revision: 1, entity: 'item', entityId: 'i', clientUpdatedAt: 't', deletedAt: null,
+          deviceId: 'test-device', payload: { name: '物品', quantity: 0 } }],
+      }) }) }
+    expect(await new SyncTransport(host, config).pull(0)).toEqual({ ok: false, kind: 'protocol' })
   })
 
   it('pull 空页却宣称 hasMore，或页内游标不前进 → protocol', async () => {

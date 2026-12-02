@@ -47,9 +47,9 @@ describe('生命周期状态', () => {
     expect(statusOf(dirty)).toBe('owned')
   })
 
-  it('三种状态与三种处置方式都有中文标签', () => {
+  it('三种状态与四种处置方式都有中文标签', () => {
     expect(Object.keys(ITEM_STATUS_LABELS)).toEqual(['wishlist', 'owned', 'disposed'])
-    expect(Object.keys(DISPOSAL_METHOD_LABELS)).toEqual(['sold', 'discarded', 'other'])
+    expect(Object.keys(DISPOSAL_METHOD_LABELS)).toEqual(['sold', 'discarded', 'retired', 'other'])
   })
 
   it('心愿物品允许完全没有购买信息', () => {
@@ -248,7 +248,7 @@ describe('处置校验与规范化', () => {
   })
 
   it('只有「出售」才允许填写出售金额', () => {
-    for (const m of ['discarded', 'other'] as const) {
+    for (const m of ['discarded', 'retired', 'other'] as const) {
       expect(
         validateDisposal({
           disposedAt: '2024-06-02',
@@ -505,4 +505,11 @@ describe('warrantyProgressOf', () => {
     const before = makeItem({ purchaseDate: '2026-11-01', warrantyExpiresAt: '2026-10-31' })
     expect(warrantyProgressOf(before, TODAY).ratio).toBeNull()
   })
+})
+
+it('资产卡只汇总选定币种，库存及心愿数仍覆盖整个物品库', () => {
+  const items = [makeItem({ purchasePriceCents: 1000 }), makeItem({ id:'b', currency:'USD', quantity:2,
+    purchasePriceCents: 300, wishRating: 3 })]
+  expect(dashboardStats(items, [], TODAY)).toMatchObject({totalInvestmentCents:1000, ownedCount:2, wishlistCount:1})
+  expect(dashboardStats(items, [], TODAY, 'USD')).toMatchObject({totalInvestmentCents:600, ownedCount:2, wishlistCount:1})
 })

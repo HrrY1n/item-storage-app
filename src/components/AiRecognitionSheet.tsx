@@ -8,8 +8,9 @@ import ModalSheet from './ModalSheet'
 
 type SelectedImage = { id: number; file: File; image: string; original: string; width: number; height: number; cropped: boolean }
 
-export default function AiRecognitionSheet({ open, onClose, categories, current, allowPurchaseInfo, onApply }: {
+export default function AiRecognitionSheet({ open, onClose, categories, current, allowPurchaseInfo, onApply, initialFile }: {
   open: boolean
+  initialFile?: File | null
   onClose: () => void
   categories: Category[]
   current: Record<RecognitionField, string>
@@ -104,6 +105,12 @@ export default function AiRecognitionSheet({ open, onClose, categories, current,
       if (errors.length) setError(errors.join(' '))
     } finally { if (run === generation.current) setBusy(null) }
   }
+  const chooseCurrent = useRef(chooseFiles)
+  chooseCurrent.current = chooseFiles
+  useEffect(() => {
+    if (open && initialFile) void chooseCurrent.current([initialFile])
+  }, [open, initialFile])
+
   const useCrop = async () => {
     if (!source) return
     const run = ++generation.current

@@ -1,2 +1,2 @@
-/** Wire contract shared by the browser client and the Worker. */
-export const SYNC_PROTOCOL_VERSION = 2
+/** This client requests v3 and validates the version echoed by the Worker. */
+export { CURRENT_SYNC_PROTOCOL_VERSION as SYNC_PROTOCOL_VERSION, validInventoryPayload } from './syncWire'

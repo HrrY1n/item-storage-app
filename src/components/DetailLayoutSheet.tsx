@@ -1,0 +1,43 @@
+import { useRef } from 'react'
+import ModalSheet from './ModalSheet'
+import { detailSections, type DetailLayout, type DetailSection } from '../features/ui/detailLayout'
+
+export default function DetailLayoutSheet({ open, onClose, value, onChange }: {
+  open: boolean; onClose: () => void; value: DetailLayout; onChange: (layout: DetailLayout) => void
+}) {
+  const dragged = useRef<DetailSection | null>(null)
+  const move = (id: DetailSection, target: DetailSection) => {
+    if (id === target) return
+    const index = value.order.indexOf(target)
+    const order = value.order.filter(section => section !== id)
+    order.splice(index, 0, id)
+    onChange({ ...value, order })
+  }
+  return <ModalSheet open={open} onClose={onClose} label="自定义详情布局" variant="picker" size="content">
+    <header className="flex items-center justify-between px-5 py-2">
+      <h2 className="text-section">自定义详情布局</h2>
+      <button className="min-h-11 px-2 text-accent" onClick={onClose}>完成</button>
+    </header>
+    <div className="min-h-0 overflow-y-auto px-4 pb-[calc(24px+env(safe-area-inset-bottom))]">
+      <p className="px-1 pb-2 text-caption text-ink-tertiary">选择要显示的组件，拖动右侧把手调整顺序。</p>
+      {value.order.map((id, index) => <div key={id} data-detail-section={id} className="flex items-center gap-1 border-b border-line">
+        <label className="flex min-h-12 flex-1 items-center gap-2">
+          <input type="checkbox" checked={!value.hidden.includes(id)} onChange={() => onChange({
+            ...value, hidden: value.hidden.includes(id) ? value.hidden.filter(section => section !== id) : [...value.hidden, id],
+          })} />{detailSections[id]}
+        </label>
+        <button aria-label={detailSections[id]+'上移'} className="h-11 w-10 text-accent disabled:opacity-20" disabled={!index} onClick={() => move(id, value.order[index-1])}>↑</button>
+        <button aria-label={detailSections[id]+'下移'} className="h-11 w-10 text-accent disabled:opacity-20" disabled={index === value.order.length-1} onClick={() => move(id, value.order[index+1])}>↓</button>
+        <span aria-hidden="true" className="grid h-11 w-10 touch-none select-none place-items-center text-ink-tertiary"
+          onPointerDown={event => { dragged.current = id; event.currentTarget.setPointerCapture(event.pointerId) }}
+          onPointerUp={event => {
+            if (dragged.current !== id) return
+            const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-detail-section]')?.getAttribute('data-detail-section') as DetailSection | null
+            if (target && value.order.includes(target)) move(id, target)
+            dragged.current = null
+          }}
+          onPointerCancel={() => { dragged.current = null }}>☰</span>
+      </div>)}
+    </div>
+  </ModalSheet>
+}

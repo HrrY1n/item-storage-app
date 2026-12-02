@@ -8,6 +8,7 @@ import { useToast } from '../components/Toast'
 import { APP_VERSION } from '../appInfo'
 import { PRESET_ICONS } from '../data/icons'
 import { isStandalone } from '../services/pwa'
+import { isIosApp } from '../services/apiClient'
 import { usePwaUpdate } from '../features/pwa/PwaUpdateContext'
 import { useSync } from '../features/sync/SyncContext'
 import { syncSummaryToMessage } from '../features/sync/syncPolicy'
@@ -118,15 +119,19 @@ export default function SettingsPage() {
   const [iosOpen, setIosOpen] = useState(false)
 
   const standalone = isStandalone()
+  const nativeIos = isIosApp()
 
   async function handleExport() {
     if (busy) return
     setBusy('export')
     try {
-      const { downloadBlob, exportBackup } = await import('../services/backupService')
+      const [{ exportBackup }, { saveBackupFile }] = await Promise.all([
+        import('../services/backupService'),
+        import('../services/saveBackupFile'),
+      ])
       const { blob, fileName, summary } = await exportBackup()
-      downloadBlob(blob, fileName)
-      show(`已导出 ${summary.itemCount} 件物品的备份`)
+      const result = await saveBackupFile(blob, fileName)
+      show(result === 'cancelled' ? '已取消导出' : `已导出 ${summary.itemCount} 件物品的备份`)
     } catch {
       show('导出失败，请重试')
     } finally {
@@ -273,7 +278,16 @@ export default function SettingsPage() {
       }
       const result = await validateJoinPairingCode(payload)
       if (!result.ok) {
-        show(result.reason === 'offline' ? '当前离线，请联网后重试' : '恢复码无效，请确认后重新粘贴')
+        const messages = {
+          unauthorized: '恢复码无效，请确认后重新粘贴',
+          protocol: '同步版本不兼容，请检查应用和同步服务是否已更新',
+          offline: '当前无法连接同步服务，请检查网络后重试',
+          'rate-limited': '验证请求过于频繁，请稍后重试',
+          server: '云同步服务暂时不可用，请稍后重试',
+          unknown: '暂时无法验证恢复码，请稍后重试',
+          conflict: '同步服务未能完成验证，请稍后重试',
+        }
+        show(messages[result.reason])
         return
       }
       // 校验通过 → 暂存待确认的方向（仍未启用同步）
@@ -592,20 +606,24 @@ export default function SettingsPage() {
       )}
 
       <Group title="应用">
-        <RowButton
-          label="在 iPhone 上安装"
-          hint={standalone ? '已从主屏幕运行' : '添加到主屏幕后可全屏使用'}
-          onClick={() => setIosOpen(true)}
-        />
-        <RowButton
-          label="检查更新"
-          hint={checkingUpdate ? '请保持联网，发现新版本后会自动应用' : '检查当前站点已部署的版本'}
-          disabled={checkingUpdate || busy !== null}
-          onClick={() => void handleCheckUpdate()}
-        />
+        {!nativeIos && (
+          <>
+            <RowButton
+              label="在 iPhone 上安装"
+              hint={standalone ? '已从主屏幕运行' : '添加到主屏幕后可全屏使用'}
+              onClick={() => setIosOpen(true)}
+            />
+            <RowButton
+              label="检查更新"
+              hint={checkingUpdate ? '请保持联网，发现新版本后会自动应用' : '检查当前站点已部署的版本'}
+              disabled={checkingUpdate || busy !== null}
+              onClick={() => void handleCheckUpdate()}
+            />
+          </>
+        )}
         <RowButton
           label="关于"
-          hint={`v${APP_VERSION} · 数据保存在当前设备浏览器中`}
+          hint={`v${APP_VERSION} · 数据保存在当前设备${nativeIos ? '应用' : '浏览器'}中`}
           onClick={() =>
             show('私人数字物品库 · 数据保存在本机，请定期导出备份')
           }
@@ -616,7 +634,7 @@ export default function SettingsPage() {
       <div className="mt-8 px-5">
         <div className="border-t border-line-inner pt-4">
           <p className="text-caption leading-relaxed text-ink-tertiary">
-            数据保存在当前设备的浏览器存储中，清理浏览器数据或更换设备会导致丢失。
+            {nativeIos ? '数据保存在当前设备的应用中，卸载应用或更换设备可能导致丢失。' : '数据保存在当前设备的浏览器存储中，清理浏览器数据或更换设备会导致丢失。'}
             定期使用「导出备份」是保护数据的可靠方式。
           </p>
         </div>

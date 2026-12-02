@@ -91,7 +91,7 @@ function makeDevice(): { engine: SyncEngine; host: SyncEngineHost } {
     isOnline: () => true,
     now: () => 1_000_000,
     async fetch(url, init) {
-      if (url.endsWith('/api/sync/status')) {
+      if (url.endsWith(`/api/sync/status?protocolVersion=${SYNC_PROTOCOL_VERSION}`)) {
         return { status: 200, text: async () => JSON.stringify({ protocolVersion: SYNC_PROTOCOL_VERSION, currentRevision: 0, recordCount: cloud.recordCount }) }
       }
       if (url.endsWith('/api/sync/push')) {

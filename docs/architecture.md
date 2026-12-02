@@ -8,8 +8,8 @@
 |---|---:|---|
 | App/package | `0.1.0` | 产品版本，不等于数据或同步协议版本 |
 | Dexie | `4` | IndexedDB schema；不得删除已有迁移链 |
-| Backup | `3` | ZIP `manifest.json`/`data.json` 契约；导入保留旧版本迁移 |
-| Sync wire | `2` | `src/domain/syncProtocol.ts`；push/pull 成功响应和请求必须带版本 |
+| Backup | `4` | ZIP `manifest.json`/`data.json` 契约；导入保留旧版本迁移 |
+| Sync wire | `3` | `src/domain/syncProtocol.ts`；push/pull 成功响应和请求必须带版本 |
 | Worker DB | D1 `sync_records` | 远端镜像，不是本地业务数据库；分类环由 Worker 预检 + D1 trigger 拒绝 |
 
 版本关系：改 UI/业务功能通常只改 App 版本；增加本地字段要考虑 Dexie migration；改变 ZIP 字段要改 backup schema 与校验/迁移；改变 Worker/client 的 HTTP 字段要提升同步协议版本并保留明确失败路径。
@@ -49,7 +49,7 @@ React page
   → repository transaction (business row + outbox)
   → markSyncDirty / debounce
   → SyncContext → SyncEngine
-      → SyncTransport (protocol v2, timeout, response validation)
+      → SyncTransport (protocol v3, timeout, response validation)
       → Worker /api/sync/push
           → auth → request validation → pushPipeline → D1 batch/trigger
       → exact queue-id dequeue
@@ -61,6 +61,8 @@ React page
 Local-first invariant：保存、编辑和删除先提交 IndexedDB；网络失败只保留 outbox 与游标，不回滚用户本地 CRUD。push 只有服务端明确确认的 queue ID 才能出队；ignored/dedup 是明确终态，损坏响应、未确认条目和协议不兼容都保留。分类成环被服务端标记为 `category-cycle`，客户端记录可读冲突并应用权威分类快照。
 
 Worker 的认证限流只拦错误凭据；正确恢复码始终可用，不因其他请求的失败计数被锁住。兜底日志只记录通用错误标签，避免 JSON 解析异常把请求原文带入日志。
+
+同一恢复码适用于 v2 和 v3。旧 PWA 使用无版本的 `GET /api/sync/status`，新版显式请求 `?protocolVersion=3`。Worker 按请求版本返回数据。旧版改名或补传离线记录时，D1 在写入事务中保留旧版无法表示的字段。日历事件和容器仅在 v3 中可见。旧 PWA 升级后会先发送待同步记录，然后从游标 0 重读一次完整数据，以补齐旧游标之前的新版字段。照片文件仍通过 ZIP 迁移。
 
 本地写入经 2.5 秒 debounce 聚合，引擎串行执行。`visible` 前台恢复触发受 60 秒节流；`boot`、`manual`、`online` 和 `local-change` 不受该节流限制，避免已保存的改动因节流而滞留。判定与覆盖用例见 `src/features/sync/syncPolicy.ts` 及对应测试。
 
@@ -91,6 +93,12 @@ Boot 通过 `initializeLocalData` 检查本机完成标记；已完成且应用�
 2. 若涉及 IndexedDB store/index，追加 `src/db/db.ts` 的新 `version()` migration；不要改写或删除旧 migration。
 3. 更新 repository、seed、backup 校验/迁移、相关页面和测试。
 4. 用旧库 migration、CRUD、备份恢复和 `npm run typecheck`/`npm test` 验证。
+
+自建日历事件使用 `recordKind: 'calendarEvent'`，通过物品通道备份、同步和软删除。备份和同步也保留旧版的容器记录及物品上的 `containerPath`。物品列表和计数均排除日历事件与历史容器记录。
+
+录入金额保存在本币，缺省人民币。资产汇总按选中的币种计算；同一物品的原价、附加费用和处置收入使用同一币种。
+
+旧物品缺省数量为 1，心愿程度为 0。照片和贴纸随物品在同一事务落库，ZIP 包含图像文件；同步 v3 传递引用及库存字段，图片二进制保留在本机。
 
 ### 备份字段
 
@@ -157,7 +165,7 @@ Worker HTTP → protocol validators → push/pull pure logic → SQL/D1 migratio
 
 `src/features/data/itemPresentation.ts` 是卡片与列表的共享展示模型，组件消费同一结果；金额和天数复用 `domain/purchase.ts`、`domain/lifecycle.ts`，不在各页面另算。对应行为由 `itemPresentation.test.ts`、`lifecycle.test.ts` 和 `purchase.test.ts` 验证。
 
-- 总投入 = 购买价 + 附加花费，金额以整数分存储；两者都未填时为空，真实零金额仍为零。
+- 总投入 = 单价 × 数量 + 附加花费。选用总价模式时直接使用录入的整单金额加附加花费，金额以整数分存储；两者都未填时为空，真实零金额仍为零。
 - 已出售且填写金额时，实际持有成本 = 总投入 − 出售金额，允许为负；卡片盈亏 = 出售金额 − 总投入，正为盈利、负为亏损、零为持平。总投入与实际持有成本不能混用。
 - 持有天数按日历日计算、含购买当天；已处置物品冻结到处置日。必要日期缺失或非法时隐藏相关指标，不补成零。日均成本使用实际持有成本和持有天数。
 - 有出售金额时，卡片指标为持有天数、出售回收、日均成本；总投入与盈亏另行展示。出售金额未填时不制造零元回收或盈亏，而是展示已有总投入及可计算指标。

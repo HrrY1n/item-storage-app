@@ -1,7 +1,7 @@
 import { classifyStatus, type SyncErrorKind } from './syncPolicy'
 import { SYNC_PULL_PAGE_SIZE, SYNC_PUSH_BATCH_SIZE } from './syncLimits'
 import type { SyncEntity } from '../../domain/syncPayload'
-import { SYNC_PROTOCOL_VERSION } from '../../domain/syncProtocol'
+import { SYNC_PROTOCOL_VERSION, validInventoryPayload } from '../../domain/syncProtocol'
 
 /**
  * 与 Worker 通信的**薄传输层**。
@@ -166,7 +166,7 @@ export class SyncTransport {
    *200 = 有效，401 = 无效。
    */
   async status(): Promise<{ ok: true; recordCount: number; currentRevision: number } | { ok: false; kind: SyncErrorKind }> {
-    const res = await this.call('/api/sync/status', { method: 'GET', auth: true })
+    const res = await this.call(`/api/sync/status?protocolVersion=${SYNC_PROTOCOL_VERSION}`, { method: 'GET', auth: true })
     if (res.status === 0) return { ok: false, kind: 'offline' }
     if (res.status !== 200) return { ok: false, kind: classifyStatus(res.status) }
     const data = asRecord(res.data)
@@ -213,12 +213,14 @@ export class SyncTransport {
       clientUpdatedAt: string
       baseRevision: number
     }>,
+    preserveMissingInventory = false,
   ): Promise<PushOutcome> {
     // queueEntryId 只是回执用的关联 id，服务端原样回传，
     // 让客户端能精确知道哪些 outbox 条目可以出队。
     const res = await this.call('/api/sync/push', {
       method: 'POST',
-      body: { protocolVersion: SYNC_PROTOCOL_VERSION, deviceId: this.config.deviceId, changes },
+      body: { protocolVersion: SYNC_PROTOCOL_VERSION, deviceId: this.config.deviceId, changes,
+        ...(preserveMissingInventory ? { preserveMissingInventory: true } : {}) },
       auth: true,
     })
     if (res.status === 0) return { ok: false, kind: 'offline' }
@@ -295,6 +297,7 @@ function isRemoteChange(value: unknown): value is RemoteChange {
     isSyncEntity(data.entity) &&
     isNonEmptyString(data.entityId) &&
     isPayloadObject(data.payload) &&
+    (data.entity !== 'item' || validInventoryPayload(data.payload)) &&
     (data.deletedAt === null || isNonEmptyString(data.deletedAt)) &&
     isNonEmptyString(data.clientUpdatedAt) &&
     isNonEmptyString(data.deviceId)

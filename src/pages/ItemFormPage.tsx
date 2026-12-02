@@ -1,17 +1,17 @@
+import { CURRENCY_SYMBOLS, type Currency } from '../domain/currency'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { useBlocker, useLocation, useNavigate, useParams } from 'react-router'
+import { useBlocker, useLocation, useNavigate } from 'react-router'
 import { useItemPanel } from '../components/ItemPanel'
 import { childrenOf } from '../domain/categoryTree'
 import { presetIconOfAssetId } from '../data/icons'
-import type { ItemStatus, PurchasePlatform } from '../domain/types'
-import { ITEM_STATUS_LABELS, statusOf } from '../domain/lifecycle'
+import type { Asset, ItemStatus, PurchasePlatform } from '../domain/types'
+import { ITEM_STATUS_LABELS } from '../domain/lifecycle'
 import {
   PURCHASE_PLATFORMS,
   calculateDailyCostCents,
   calculateOwnershipDays,
   calculateTotalCostCents,
-  centsToPriceInput,
   formatCents,
   parsePriceInput,
   platformLabel,
@@ -20,27 +20,28 @@ import {
 } from '../domain/purchase'
 import {
   useCategories,
-  useItem,
-  useItemTagLinks,
   usePresetAssetMap,
   useTags,
 } from '../features/data/hooks'
 import { itemRepository } from '../db/repositories/itemRepository'
 import { tagRepository } from '../db/repositories/tagRepository'
 import PageHeader from '../components/PageHeader'
-import EmptyState from '../components/EmptyState'
 import ModalSheet from '../components/ModalSheet'
 import { CategoryIconTile } from '../components/CategoryCard'
 import TagChip from '../components/TagChip'
 import ConfirmDialog from '../components/Dialogs'
 import { useToast } from '../components/Toast'
-import IconPickerSheet from '../components/IconPickerSheet'
+import ItemMediaEditor, { useDraftMedia } from '../components/ItemMediaEditor'
+import QuantityPriceFields from '../components/QuantityPriceFields'
+import { requestListReveal } from '../features/ui/listReveal'
+import { itemPanelBackground } from '../features/ui/itemPanelRouting'
 import AiRecognitionSheet from '../components/AiRecognitionSheet'
-import { matchRecognitionCategory } from '../domain/recognition'
+import { matchRecognitionCategory, validateRecognitionCandidate } from '../domain/recognition'
 import DateField from '../components/DateField'
 import WarrantyInput from '../components/WarrantyInput'
-import { DEFAULT_WARRANTY_MONTHS, validateWarranty, warrantyDate, warrantySelectionFromDates, type WarrantySelection } from '../domain/warranty'
+import { DEFAULT_WARRANTY_MONTHS, validateWarranty, warrantyDate, type WarrantySelection } from '../domain/warranty'
 import { useUpdateGuard } from '../features/pwa/PwaUpdateContext'
+import { playItemHaptic } from '../services/itemMedia'
 
 /**
  * 分组容器：与详情页 GroupCard 同一套语言（surface 卡 + label + inner cells）。
@@ -108,36 +109,61 @@ function ChipButton({
   )
 }
 
-/** 新增（/items/new）与编辑（/items/:id/edit）共用的物品表单 */
+function FieldTile({label, value, symbol, onClick}: {label: string; value: string; symbol: string; onClick?: () => void}) {
+  return <button type="button" aria-label={'选择' + label} disabled={!onClick} onClick={onClick} className="form-field-button last:odd:col-span-2">
+    <span className="mb-2 flex justify-between"><span className="grid h-7 w-7 place-items-center rounded-full bg-accent-soft font-bold text-accent" aria-hidden>{symbol}</span>{onClick && <span className="text-ink-faint" aria-hidden>›</span>}</span>
+    <span className="block text-caption text-ink-tertiary">{label}</span><span className="block truncate text-item text-ink-primary">{value}</span>
+  </button>
+}
+
+/** 新增物品的草稿归本页所有，提交成功后回到列表。 */
 export default function ItemFormPage() {
-  const { id } = useParams<{ id: string }>()
-  const isEdit = Boolean(id)
   const navigate = useNavigate()
   const location = useLocation()
   const { toast, show } = useToast()
 
   const categories = useCategories()
   const tags = useTags()
-  const links = useItemTagLinks()
   const assetMap = usePresetAssetMap()
-  const existingItem = useItem(isEdit ? id : undefined)
 
+  const [recognized] = useState(() => {
+    if (!location.state?.recognizedItem) return null
+    try { return validateRecognitionCandidate(location.state.recognizedItem, 'order') }
+    catch { return null }
+  })
   const [iconAssetId, setIconAssetId] = useState('preset-other')
-  const [pickerOpen, setPickerOpen] = useState(false)
-  const [recognitionOpen, setRecognitionOpen] = useState(false)
+  const [photoAssetIds, setPhotoAssetIds] = useState<string[]>([])
+  const [pendingAssets, setPendingAssets] = useState<Asset[]>([])
+  useEffect(() => {
+    setPendingAssets(previous => {
+      const kept = previous.filter(asset => asset.id === iconAssetId || photoAssetIds.includes(asset.id))
+      return kept.length === previous.length ? previous : kept
+    })
+  }, [iconAssetId, photoAssetIds])
+  const draftUrls = useDraftMedia(pendingAssets)
+  const [mediaBusy, setMediaBusy] = useState(false)
+  const [recognitionOpen, setRecognitionOpen] = useState(location.state?.openRecognition === true)
+  const [statusOpen, setStatusOpen] = useState(false)
+  const [expiresOn, setExpiresOn] = useState('')
+  const [usageCount, setUsageCount] = useState<number | null>(null)
+  const [currency, setCurrency] = useState<Currency>('CNY')
+  const [priceIsTotal, setPriceIsTotal] = useState(false)
+  const [quantity, setQuantity] = useState(1)
+  const [wishRating, setWishRating] = useState(0)
+  const [tagEntryOpen, setTagEntryOpen] = useState(false)
   const [categoryOpen, setCategoryOpen] = useState(false)
   const [sourceOpen, setSourceOpen] = useState(false)
-  const [name, setName] = useState('')
+  const [name, setName] = useState(recognized?.name ?? '')
   const [rootId, setRootId] = useState<string | null>(null)
   const [categoryId, setCategoryId] = useState<string | null>(null)
   const [tagIds, setTagIds] = useState<string[]>([])
-  const [note, setNote] = useState('')
+  const [note, setNote] = useState(recognized?.note ?? '')
   const [newTagName, setNewTagName] = useState('')
   // 购买信息（全部可选）
-  const [purchaseDate, setPurchaseDate] = useState('')
-  const [priceText, setPriceText] = useState('')
+  const [purchaseDate, setPurchaseDate] = useState(recognized?.purchaseDate ?? '')
+  const [priceText, setPriceText] = useState(recognized?.priceText ?? '')
   const [additionalCostText, setAdditionalCostText] = useState('')
-  const [purchasePlatform, setPurchasePlatform] = useState<PurchasePlatform | null>(null)
+  const [purchasePlatform, setPurchasePlatform] = useState<PurchasePlatform | null>(recognized?.purchasePlatform ?? null)
   const [status, setStatus] = useState<ItemStatus>('owned')
   const [warranty, setWarranty] = useState<WarrantySelection>({ kind: 'months', months: DEFAULT_WARRANTY_MONTHS })
   const [warrantyExpanded, setWarrantyExpanded] = useState(false)
@@ -145,55 +171,42 @@ export default function ItemFormPage() {
   const nameFieldId = useId()
   const warrantyExpiresAt = warrantyDate(purchaseDate, warranty)
   const [saving, setSaving] = useState(false)
-  // 「已保存/已添加」后的返回导航定时器：卸载（用户在窗口期内返回）时必须取消，
-  // 否则用户明明已经离开，定时器还会把人拽回刚保存的详情页。
-  const savedNavigateTimer = useRef(0)
-  const missing = isEdit && existingItem === null
+  const committed = useRef(false)
+  const saveInFlight = useRef(false)
 
   const handleBack = () => {
     if (window.history.state?.idx > 0) navigate(-1)
     else navigate('/items', { replace: true })
   }
-  const initialized = useRef(false)
-  const loading = !categories || !tags || !links || !assetMap || (isEdit && !missing && !initialized.current)
+  const [initialized, setInitialized] = useState(false)
+  const loading = !categories || !tags || !assetMap || !initialized
   const { entering, active } = useItemPanel(handleBack, !loading)
 
   /**
    * 编辑态不允许自动刷新到新版本：用户正在输入，reload 会丢掉未保存内容。
    * 发现新版本时改为"新版本已就绪"，保存/离开后自动应用。
    */
-  useUpdateGuard(active && !missing, 'item-form')
+  useUpdateGuard(active, 'item-form')
 
-  // 编辑模式：数据就绪后初始化一次表单
   useEffect(() => {
-    if (!isEdit || initialized.current || !existingItem || !categories || !links) return
-    initialized.current = true
-    setName(existingItem.name)
-    setIconAssetId(existingItem.iconAssetId)
-    setCategoryId(existingItem.categoryId)
-    const cat = categories.find((c) => c.id === existingItem.categoryId)
-    setRootId(cat ? (cat.parentId ?? cat.id) : null)
-    setNote(existingItem.note)
-    setTagIds(links.filter((l) => l.itemId === existingItem.id).map((l) => l.tagId))
-    setPurchaseDate(existingItem.purchaseDate ?? '')
-    setPriceText(
-      existingItem.purchasePriceCents !== null ? centsToPriceInput(existingItem.purchasePriceCents) : '',
-    )
-    setAdditionalCostText(
-      existingItem.additionalCostCents !== null
-        ? centsToPriceInput(existingItem.additionalCostCents)
-        : '',
-    )
-    setPurchasePlatform(existingItem.purchasePlatform)
-    setStatus(statusOf(existingItem))
-    setWarranty(warrantySelectionFromDates(existingItem.purchaseDate, existingItem.warrantyExpiresAt))
-    setWarrantyExpanded(existingItem.warrantyExpiresAt !== null)
-  }, [isEdit, existingItem, categories, links])
+    if (initialized || !categories) return
+    const root = categories.find(category => !category.parentId && category.name === '生活与护理') ?? childrenOf(categories, null)[0]
+    const match = matchRecognitionCategory(recognized?.categoryName ?? null, categories)
+    if (match) {
+      setRootId(match.parentId ?? match.id)
+      setCategoryId(match.id)
+    } else if (root) {
+      setRootId(root.id)
+      setCategoryId(childrenOf(categories, root.id)[0]?.id ?? root.id)
+    }
+    setInitialized(true)
+  }, [categories, initialized, recognized])
 
   /** dirty 判定用的表单快照：任何参与保存的字段都必须在此 */
   const formSnapshot = () =>
     JSON.stringify({
       name: name.trim(),
+      photoAssetIds, quantity, wishRating, currency, expiresOn, usageCount, priceIsTotal,
       iconAssetId,
       categoryId,
       tagIds: [...tagIds].sort(),
@@ -221,6 +234,7 @@ export default function ItemFormPage() {
   }, [
     name,
     iconAssetId,
+    photoAssetIds, quantity, wishRating, currency, expiresOn, usageCount, priceIsTotal,
     categoryId,
     tagIds,
     note,
@@ -233,8 +247,8 @@ export default function ItemFormPage() {
     warranty,
   ])
 
-  const protectDraft = dirty && !saving && !missing
-  const blocker = useBlocker(protectDraft && active)
+  const protectDraft = (dirty || Boolean(recognized)) && !saving
+  const blocker = useBlocker(() => protectDraft && active && !committed.current)
   // 整页刷新/离开不经过 SPA 路由，交给浏览器原生离开确认。
   useEffect(() => {
     if (!protectDraft || !active) return
@@ -246,33 +260,31 @@ export default function ItemFormPage() {
     return () => window.removeEventListener('beforeunload', confirmLeave)
   }, [protectDraft, active])
 
-  useEffect(() => () => clearTimeout(savedNavigateTimer.current), [])
 
   if (loading || entering) {
-    const pending = <div><PageHeader title={isEdit ? '编辑物品' : '新增物品'} onBack={handleBack} />
+    const pending = <div><PageHeader title="新增物品" onBack={handleBack} />
       <p className="px-5 py-10 text-secondary text-ink-tertiary" role="status">正在载入表单…</p></div>
     return pending
   }
 
-  if (missing) return <div>
-    <PageHeader title="编辑物品" onBack={handleBack} />
-    <EmptyState title="物品不存在" subtitle="它可能已经被删除，无法继续编辑" />
-  </div>
-
   const roots = childrenOf(categories, null)
   const childCategories = rootId ? childrenOf(categories, rootId) : []
-  const canSave = name.trim().length > 0 && categoryId !== null && !saving
+  const canSave = name.trim().length > 0 && categoryId !== null && !saving && !mediaBusy
   const currentIcon = presetIconOfAssetId(iconAssetId)
   // 优先用资产表解析（兼容未来的 AI / 拍照资产），缺失时回落到包内 preset 路径
   const iconUrl =
-    assetMap?.get(iconAssetId) ?? currentIcon?.path ?? '/icons/items/other.webp'
+    draftUrls.get(iconAssetId) ?? assetMap?.get(iconAssetId) ?? currentIcon?.path ?? '/icons/items/other.webp'
 
   // 实时预览：总投入只要填了价格或附加花费任一即可显示
   // 日均使用成本额外需要购买日期（缺日期时只显示总投入，不显示日均）
   const previewTotalCents = calculateTotalCostCents(
     parsePriceInput(priceText),
-    parsePriceInput(additionalCostText),
+    parsePriceInput(additionalCostText), quantity, priceIsTotal,
   )
+  const subtotal = calculateTotalCostCents(parsePriceInput(priceText), null, quantity, priceIsTotal)
+  const chosenStatusLabel = ITEM_STATUS_LABELS[status]
+  const categoryLabel = categories.find(category => category.id === categoryId)?.name ?? (rootId ? '请选择子分类' : '请选择')
+  const assetUrls = new Map([...assetMap, ...draftUrls])
   const previewDailyCents = calculateDailyCostCents(previewTotalCents, purchaseDate || null)
   const previewDays = purchaseDate ? calculateOwnershipDays(purchaseDate) : null
   const today = todayString()
@@ -299,11 +311,12 @@ export default function ItemFormPage() {
   }
 
   const handleSave = async () => {
-    if (!canSave) return
+    if (!canSave || saveInFlight.current) return
     const error = status === 'wishlist' ? null : validatePriceInput(priceText, '购买价格')
       ?? validatePriceInput(additionalCostText, '附加花费')
       ?? validateWarranty(purchaseDate, warranty)
     if (error) { show(error); return }
+    saveInFlight.current = true
     setSaving(true)
     // 心愿物品不携带购买/保修信息（可以之后再转为持有时补齐）
     const isWish = status === 'wishlist'
@@ -314,36 +327,27 @@ export default function ItemFormPage() {
       additionalCostCents: isWish ? null : parsePriceInput(additionalCostText),
       purchasePlatform: isWish ? null : purchasePlatform,
       warrantyExpiresAt: isWish ? null : warrantyExpiresAt || null,
-      disposedAt: existingItem?.disposedAt ?? null,
-      disposalMethod: existingItem?.disposalMethod ?? null,
-      salePriceCents: existingItem?.salePriceCents ?? null,
-      disposalNote: existingItem?.disposalNote ?? null,
+      disposedAt: null,
+      disposalMethod: null,
+      salePriceCents: null,
+      disposalNote: null,
+    }
+    const input = {
+      name, categoryId: categoryId!, iconAssetId, note, tagIds, quantity, wishRating, photoAssetIds,
+      currency, expiresOn, usageCount, purchasePriceIsTotal: priceIsTotal,
+      pendingAssets: pendingAssets.filter(asset => iconAssetId === asset.id || photoAssetIds.includes(asset.id)),
+      ...purchase,
     }
     try {
-      if (isEdit && id) {
-        await itemRepository.update(id, {
-          name,
-          categoryId: categoryId!,
-          iconAssetId,
-          note,
-          tagIds,
-          ...purchase,
-        })
-        show('已保存')
-        savedNavigateTimer.current = window.setTimeout(() => navigate(`/items/${id}`, { replace: true, state: location.state }), 650)
-      } else {
-        const item = await itemRepository.create({
-          name,
-          categoryId: categoryId!,
-          iconAssetId,
-          note,
-          tagIds,
-          ...purchase,
-        })
-        show('已添加')
-        savedNavigateTimer.current = window.setTimeout(() => navigate(`/items/${item.id}`, { replace: true, state: location.state }), 650)
-      }
+      const saved = await itemRepository.create(input)
+      playItemHaptic('success')
+      requestListReveal(saved.id)
+      committed.current = true
+      const background = itemPanelBackground(location)
+      if (background?.pathname === '/items' && window.history.state?.idx > 0) navigate(-1)
+      else navigate('/items', { replace: true })
     } catch (e) {
+      saveInFlight.current = false
       show(e instanceof Error ? e.message : '保存失败')
       setSaving(false)
     }
@@ -352,7 +356,7 @@ export default function ItemFormPage() {
   const content = (
     <div>
       <PageHeader
-        title={isEdit ? '编辑物品' : '新增物品'}
+        title="新增物品"
         onBack={handleBack}
         backLabel="取消"
         right={
@@ -372,79 +376,32 @@ export default function ItemFormPage() {
       />
 
       <div className="flex flex-col gap-4 px-4 pt-8 sm:px-7">
-        <section className="form-identity">
-          <button type="button" onClick={() => setPickerOpen(true)} className="form-cover" aria-label="更换物品图标">
-            <img src={iconUrl} alt="" className="h-full w-full object-contain" draggable={false} />
-            <span className="sr-only">{currentIcon?.label ?? '自定义图片'}，点击本行更换图标</span>
-            <span className="form-cover-edit" aria-hidden>✎</span>
-          </button>
-          {/* 浮动标签：空态标签留在框内，聚焦或有内容时缩小上移并常驻，避免只剩占位符找不到输入框。 */}
-          <div className="form-name-field">
-            <input
-              id={nameFieldId}
-              value={name}
-              onChange={event => setName(event.target.value)}
-              aria-label="物品名称"
-              placeholder=" "
-              autoComplete="off"
-              className="form-name"
-            />
-            <label htmlFor={nameFieldId} className="form-name-label">物品名称</label>
-          </div>
-        </section>
-        <button type="button" onClick={() => setRecognitionOpen(true)} data-ai-entry
-          className="flex min-h-12 items-center justify-between gap-3 rounded-card border border-line bg-surface px-4 py-3 text-left text-ink-primary">
-          <span className="flex items-center gap-2"><span className="text-accent" aria-hidden>✦</span><span className="text-item">AI 辅助录入</span></span>
-          <span className="text-caption text-ink-tertiary">照片或订单截图 ›</span>
-        </button>
-        <div className={`grid gap-3 ${status === 'wishlist' ? '' : 'grid-cols-2'}`}>
-          <button type="button" aria-label="选择分类" onClick={() => setCategoryOpen(true)} className="form-field-button">
-            <span className="text-caption text-ink-tertiary">分类 <span aria-hidden className="float-right">›</span></span>
-            <span className="mt-2 block truncate text-item text-ink-primary">{categories.find(category => category.id === categoryId)?.name ?? (rootId ? '请选择子分类' : '请选择')}</span>
-          </button>
-          {status !== 'wishlist' && <button type="button" aria-label="选择购买来源" onClick={() => setSourceOpen(true)} className="form-field-button">
-            <span className="text-caption text-ink-tertiary">购买来源 <span aria-hidden className="float-right">›</span></span>
-            <span className="mt-2 block truncate text-item text-ink-primary">{purchasePlatform ? platformLabel(purchasePlatform) : '请选择'}</span>
-          </button>}
+        <ItemMediaEditor iconAssetId={iconAssetId} iconUrl={iconUrl} onCover={setIconAssetId}
+          categories={categories} categoryId={categoryId} photoAssetIds={photoAssetIds} onPhotos={setPhotoAssetIds}
+          assetUrls={assetUrls} onAsset={asset => setPendingAssets(previous => [...previous, asset])}
+          onRecognize={() => setRecognitionOpen(true)} onBusyChange={setMediaBusy} onError={show}>
+          <label htmlFor={nameFieldId} className="item-form-name-label">物品名称</label>
+          <input id={nameFieldId} value={name} onChange={event => setName(event.target.value)} aria-label="物品名称"
+            placeholder="物品名称" autoComplete="off" className="item-form-name" />
+        </ItemMediaEditor>
+        <textarea aria-label="物品描述" value={note} onChange={event => setNote(event.target.value)}
+          placeholder="物品描述" rows={note.includes('\n') ? 3 : 1}
+          className="min-h-11 w-full resize-y rounded-control bg-surface px-4 py-3 text-base text-ink-primary placeholder:text-ink-tertiary"/>
+        <div className="grid grid-cols-2 gap-3">
+          <FieldTile label="分类" value={categoryLabel} symbol="⌂" onClick={() => setCategoryOpen(true)}/>
+          <FieldTile label="状态" value={chosenStatusLabel} symbol="✓" onClick={() => setStatusOpen(true)}/>
+          {status !== 'wishlist' && <FieldTile label="购买来源" value={purchasePlatform ? platformLabel(purchasePlatform) : '请选择'} symbol="▣" onClick={() => setSourceOpen(true)}/>}
         </div>
-        {/* ---------- 基本信息 ---------- */}
-        <GroupCard title="基本信息">
-          {/* 生命周期：只在新增时选。之后的状态变更走详情页的「转为持有 / 处置 / 恢复为持有」，
-              避免两处入口互相覆盖。 */}
-          {!isEdit && (
-            <FormRow>
-              <RowLabel label="状态" />
-              <div className="flex gap-2">
-                {(['owned', 'wishlist'] as ItemStatus[]).map((s) => (
-                  <ChipButton
-                    key={s}
-                    label={ITEM_STATUS_LABELS[s]}
-                    selected={status === s}
-                    onClick={() => setStatus(s)}
-                  />
-                ))}
-              </div>
-              <p className="mt-2 text-caption text-ink-tertiary">
-                {status === 'wishlist'
-                  ? '心愿物品可以完全没有购买信息，购入后再转为持有并补齐。'
-                  : '持有中的物品会参与总投入、日均成本与保修提醒。'}
-              </p>
-            </FormRow>
-          )}
-
+        <section className="rounded-card bg-surface px-4 pb-2">
           <FormRow>
-            <RowLabel label="标签" hint={tagIds.length > 0 ? `已选 ${tagIds.length}` : '可多选'} />
+            <button type="button" aria-expanded={tagEntryOpen} onClick={() => setTagEntryOpen(!tagEntryOpen)}
+              className="flex min-h-10 w-full items-center justify-between text-label text-ink-tertiary">标签 <span className="text-lg text-accent" aria-hidden>{tagEntryOpen ? '−' : '⊕'}</span></button>
             <div className="flex flex-wrap gap-2">
-              {tags.map((tag) => (
-                <TagChip
-                  key={tag.id}
-                  name={tag.name}
-                  selected={tagIds.includes(tag.id)}
-                  onClick={() => toggleTag(tag.id)}
-                />
-              ))}
+              {tags.filter(tag => tagEntryOpen || tagIds.includes(tag.id)).map(tag =>
+                <TagChip key={tag.id} name={tag.name} selected={tagIds.includes(tag.id)} onClick={() => toggleTag(tag.id)}/>)}
             </div>
-            <div className="mt-3 flex gap-2">
+            {!tagEntryOpen && !tagIds.length && <button type="button" onClick={() => setTagEntryOpen(true)} className="min-h-10 text-secondary text-ink-tertiary">请选择标签</button>}
+            {tagEntryOpen && <div className="mt-3 flex gap-2">
               <input
                 value={newTagName}
                 onChange={(e) => setNewTagName(e.target.value)}
@@ -469,21 +426,22 @@ export default function ItemFormPage() {
               >
                 添加
               </button>
-            </div>
+            </div>}
           </FormRow>
-        </GroupCard>
+        </section>
 
-        {/* ---------- 购买信息（心愿物品不需要） ---------- */}
-        {status === 'wishlist' ? (
+        <QuantityPriceFields currency={currency} setCurrency={setCurrency} quantity={quantity} setQuantity={setQuantity} priceText={priceText}
+          setPriceText={value => handleAmountChange(value, setPriceText)} priceIsTotal={priceIsTotal}
+          setPriceIsTotal={setPriceIsTotal} includePrice={status !== 'wishlist'} />
+        {status !== 'wishlist' && <>
+          {subtotal !== null && <GroupCard title="价格明细"><FormRow>
+            <dl className="space-y-2 text-secondary text-ink-secondary">
+              <div className="flex justify-between"><dt>{priceIsTotal ? '总价' : '单价'}</dt><dd>{formatCents(parsePriceInput(priceText)!, currency)}</dd></div>
+              <div className="flex justify-between"><dt>数量</dt><dd>× {quantity}</dd></div>
+              <div className="flex justify-between border-t border-line pt-2 font-semibold text-ink-primary"><dt>小计</dt><dd className="text-accent">{formatCents(subtotal, currency)}</dd></div>
+            </dl>
+          </FormRow></GroupCard>}
           <GroupCard title="购买信息">
-            <FormRow>
-              <p className="text-body text-ink-tertiary">
-                心愿物品不需要购买信息。购入之后，在详情页点「转为持有」再补齐价格、日期与保修。
-              </p>
-            </FormRow>
-          </GroupCard>
-        ) : (
-          <GroupCard title="购买信息" hint="全部可选">
             <FormRow>
               <RowLabel label="购买日期" />
               <DateField label="购买日期" value={purchaseDate} max={today} onChange={setPurchaseDate} />
@@ -512,37 +470,25 @@ export default function ItemFormPage() {
               </div>
             </FormRow>
 
-            {/* 购买价格 + 附加花费：并排布局，缩短表单高度（快速录入优先） */}
             <FormRow>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <RowLabel label="购买价格" />
-                  <div className="flex h-11 items-center gap-2 rounded-control bg-surface-sunken px-3 transition-colors">
-                    <span className="text-body text-ink-tertiary">¥</span>
-                    <input
-                      value={priceText}
-                      onChange={(e) => handleAmountChange(e.target.value, setPriceText)}
-                      placeholder="0.00"
-                      inputMode="decimal"
-                      className={`num min-w-0 flex-1 ${bareInputClass}`}
-                    />
-                  </div>
-                </div>
-                <div>
-                  <RowLabel label="附加花费" />
-                  <div className="flex h-11 items-center gap-2 rounded-control bg-surface-sunken px-3 transition-colors">
-                    <span className="text-body text-ink-tertiary">¥</span>
-                    <input
-                      value={additionalCostText}
-                      onChange={(e) => handleAmountChange(e.target.value, setAdditionalCostText)}
-                      placeholder="0.00"
-                      inputMode="decimal"
-                      className={`num min-w-0 flex-1 ${bareInputClass}`}
-                    />
-                  </div>
-                  <p className="mt-1.5 text-caption text-ink-tertiary">配件 / 维修 / 升级</p>
-                </div>
+              <RowLabel label="附加花费" hint="配件 / 维修 / 升级" />
+              <div className="flex h-11 items-center gap-2 rounded-control bg-surface-sunken px-3">
+                <span className="text-body text-ink-tertiary">{CURRENCY_SYMBOLS[currency]}</span>
+                <input aria-label="附加花费" value={additionalCostText} onChange={event => handleAmountChange(event.target.value, setAdditionalCostText)}
+                  placeholder="0.00" inputMode="decimal" className={`num min-w-0 flex-1 ${bareInputClass}`} />
               </div>
+            </FormRow>
+            <FormRow>
+              <label className="form-toggle !mt-0 !border-0 !pt-0"><span>启用按次成本计算</span>
+                <input role="switch" type="checkbox" checked={usageCount !== null} onChange={event => setUsageCount(event.target.checked ? 0 : null)}/></label>
+              {usageCount !== null && <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                <label className="text-secondary text-ink-secondary">使用次数 <input type="number" min="0" max="999999"
+                  inputMode="numeric" value={usageCount} onFocus={event => event.target.select()} onChange={event => {
+                    const n = Number(event.target.value)
+                    if (Number.isInteger(n) && n >= 0 && n <= 999999) setUsageCount(n)
+                  }} className="ml-1 w-20 rounded-control bg-surface-sunken p-2 text-base text-ink-primary" /></label>
+                {previewTotalCents !== null && usageCount > 0 && <span className="text-secondary text-accent">{formatCents(previewTotalCents / usageCount, currency)} / 次</span>}
+              </div>}
             </FormRow>
 
             {/* 实时预览：总投入 / 已持有天数 / 日均使用成本 */}
@@ -552,7 +498,7 @@ export default function ItemFormPage() {
                   <div className="flex items-baseline justify-between px-3.5 py-3">
                     <p className="text-label text-ink-tertiary">总投入</p>
                     <p className="num text-item text-ink-primary">
-                      {formatCents(previewTotalCents)}
+                      {formatCents(previewTotalCents, currency)}
                     </p>
                   </div>
                   {previewDailyCents !== null && previewDays !== null && (
@@ -561,7 +507,7 @@ export default function ItemFormPage() {
                         <p className="text-label text-money-deep">日均使用成本</p>
                         <p className="flex items-baseline gap-1">
                           <span className="num text-metric text-ink-primary">
-                            {formatCents(previewDailyCents)}
+                            {formatCents(previewDailyCents, currency)}
                           </span>
                           <span className="text-caption text-ink-secondary">/ 天</span>
                         </p>
@@ -575,20 +521,19 @@ export default function ItemFormPage() {
               </FormRow>
             )}
           </GroupCard>
-        )}
-
-        {/* ---------- 备注 ---------- */}
-        <GroupCard title="备注">
-          <FormRow>
-            <textarea
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="可选，比如购买渠道、使用场景……"
-              rows={3}
-              className={`${bareInputClass} resize-none leading-relaxed`}
-            />
-          </FormRow>
-        </GroupCard>
+        </>}
+        <GroupCard title="到期时间"><FormRow>
+          <DateField label="到期时间" value={expiresOn} onChange={setExpiresOn}/>
+        </FormRow></GroupCard>
+        <div className="rounded-card bg-surface p-4">
+          <div className="flex justify-between text-label text-danger"><span>♥ 心愿度</span><output aria-live="polite">{wishRating}/5</output></div>
+          <div role="group" aria-label="心愿度" className="mt-2 grid grid-cols-5">
+            {[1,2,3,4,5].map(score => <button key={score} type="button" aria-label={`心愿度 ${score} 分`} aria-pressed={wishRating === score}
+              onClick={() => setWishRating(wishRating === score ? 0 : score)} className="flex min-h-12 items-center justify-center text-danger">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill={score <= wishRating ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M12 21S2.5 15.3 2.5 8.5a5 5 0 0 1 9.5-2 5 5 0 0 1 9.5 2C21.5 15.3 12 21 12 21Z"/></svg>
+            </button>)}
+          </div>
+        </div>
 
         {/* ---------- 底部动作区：主操作拇指可达，取消是次操作；危险操作不进表单 ---------- */}
         <div className="animate-fade-rise flex flex-col gap-2.5 pb-2">
@@ -606,24 +551,24 @@ export default function ItemFormPage() {
               <circle cx="12" cy="12" r="9" />
               <path d="m8.5 12.5 2.5 2.5 4.5-5" />
             </svg>
-            {isEdit ? '保存更改' : '添加物品'}
+            添加物品
           </button>
           <button
             type="button"
             onClick={handleBack}
             className="flex h-12 items-center justify-center rounded-control border border-line bg-surface text-body text-ink-secondary transition-colors active:bg-surface-sunken"
           >
-            {isEdit ? '取消编辑' : '取消'}
+            取消
           </button>
         </div>
       </div>
 
-      <IconPickerSheet
-        open={pickerOpen}
-        value={iconAssetId}
-        onSelect={setIconAssetId}
-        onClose={() => setPickerOpen(false)}
-      />
+      <ModalSheet open={statusOpen} label="物品状态" variant="picker" size="compact" onClose={() => setStatusOpen(false)}>
+        <div className="p-5"><h2 className="mb-3 text-section">物品状态</h2>
+          <div className="flex gap-2">{(['owned','wishlist'] as const).map(value => <ChipButton key={value} label={ITEM_STATUS_LABELS[value]} selected={status === value}
+            onClick={() => {setStatus(value); setStatusOpen(false)}} />)}</div>
+        </div>
+      </ModalSheet>
 
       <ModalSheet open={categoryOpen} onClose={() => setCategoryOpen(false)} label="分类" variant="picker">
         <header className="flex min-h-14 items-center justify-between border-b border-line px-4">

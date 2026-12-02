@@ -1,11 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Capacitor, CapacitorHttp } from '@capacitor/core'
 import { syncRepository } from '../db/repositories/syncRepository'
 import { prepareRecognitionImage, recognizeItemImages } from './recognition'
+
+vi.mock('@capacitor/core', () => ({
+  Capacitor: { getPlatform: () => 'web' },
+  CapacitorHttp: { request: vi.fn() },
+}))
 
 const candidate = { name: '耳机', categoryName: null, note: null, priceText: '0', purchaseDate: '2026-01-15', purchasePlatform: 'jd', warnings: [] }
 const image = 'data:image/jpeg;base64,/9j/' + 'A'.repeat(40)
 const secondImage = 'data:image/jpeg;base64,/9j/' + 'B'.repeat(40)
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs() })
 
 function setup() {
   vi.spyOn(syncRepository, 'getState').mockResolvedValue({ secret: 'test-pairing-secret' } as never)
@@ -32,6 +38,22 @@ describe('recognition client transport', () => {
     expect(fetcher).toHaveBeenCalledWith('/api/ai/recognize', expect.objectContaining({
       body: JSON.stringify({ images: [image, secondImage], mode: 'order', categoryNames: ['音频设备'] }),
     }))
+  })
+  it('sends a multi-image batch through the native iOS transport', async () => {
+    const fetcher = setup()
+    vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('ios')
+    vi.stubEnv('VITE_IOS_API_ORIGIN', 'https://markitem.test')
+    const request = vi.mocked(CapacitorHttp.request).mockResolvedValueOnce({
+      status: 200, data: { candidate }, headers: {}, url: '',
+    })
+    await expect(recognizeItemImages([image, secondImage], 'order', [], new AbortController().signal)).resolves.toEqual(candidate)
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({
+      url: 'https://markitem.test/api/ai/recognize',
+      headers: expect.objectContaining({ authorization: 'Bearer test-pairing-secret' }),
+      data: JSON.stringify({ images: [image, secondImage], mode: 'order', categoryNames: [] }),
+    }))
+    expect(fetcher).not.toHaveBeenCalled()
   })
   it('rejects invalid batches before upload and explains an older single-image service', async () => {
     const fetcher = setup()

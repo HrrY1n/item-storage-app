@@ -130,3 +130,20 @@ describe('itemRepository', () => {
     expect(fetched?.purchasePlatform).toBeNull()
   })
 })
+
+it('草稿图片与物品一起提交，失败一起回滚，未引用的临时照片不写入', async () => {
+  const photo = { id: 'img', kind: 'from_photo' as const, path: null, blob: new Blob(['test']),
+    mime: 'image/png', width: 1, height: 1, styleVersion: null, promptVersion: null,
+    sourceAssetId: null, createdAt: new Date().toISOString() }
+  const input = { ...baseInput, quantity: 3, wishRating: 5, photoAssetIds: [photo.id],
+    iconAssetId: photo.id, pendingAssets: [photo, { ...photo, id: 'unused' }] }
+  await expect(itemRepository.create({ ...input, tagIds: ['duplicate','duplicate'] })).rejects.toThrow()
+  expect(await db.assets.count()).toBe(0)
+  const item = await itemRepository.create(input)
+  expect(item.sourceType).toBe('from_photo')
+  expect(await db.assets.count()).toBe(1)
+  await Promise.all([itemRepository.adjustQuantity(item.id, 1), itemRepository.adjustQuantity(item.id, 1)])
+  expect((await itemRepository.getActive(item.id))?.quantity).toBe(5)
+  await itemRepository.update(item.id, { ...baseInput, name: '新名称' })
+  expect(await itemRepository.getActive(item.id)).toMatchObject({ quantity: 5, wishRating: 5, photoAssetIds: ['img'] })
+})

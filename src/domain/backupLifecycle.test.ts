@@ -50,8 +50,8 @@ function validateItems(rawItems: unknown[], schemaVersion: number) {
 }
 
 describe('备份 v3：生命周期字段完整 round-trip', () => {
-  it('当前导出格式是 v3', () => {
-    expect(BACKUP_SCHEMA_VERSION).toBe(3)
+  it('当前导出格式是 v4', () => {
+    expect(BACKUP_SCHEMA_VERSION).toBe(4)
   })
 
   it('六个新字段原样保存并还原', () => {
@@ -211,4 +211,12 @@ describe('导入即规范化：不变量在数据层被强制', () => {
     if (!r.ok) return
     expect(r.value.items[0].disposalNote).toBeNull()
   })
+})
+
+it('v4 保留物品组件并拒绝损坏的照片列表', () => {
+  const extras = { quantity: 2, wishRating: 4, photoAssetIds: ['a'], purchasePriceIsTotal: true,
+    containerPath: '家/柜子', usageCount: 3, expiresOn: '2027-03-07' }
+  const result = validateItems([{ ...baseRaw, ...extras }], 4)
+  expect(result.ok && result.value.items[0]).toMatchObject(extras)
+  expect(validateItems([{ ...baseRaw, photoAssetIds: ['a','a'] }], 4).ok).toBe(false)
 })

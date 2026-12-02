@@ -2,6 +2,8 @@ import type { ItemStatus } from '../../domain/types'
 import type { DispositionKind } from '../data/itemPresentation'
 import type { ItemSortKey } from '../data/viewModels'
 
+export type GridDensity = 'large' | 'compact' | 'icons'
+
 export const LIST_STATE_KEY = 'pil.listState'
 
 /**
@@ -15,12 +17,13 @@ export interface ListSessionState {
   categoryId: string | null
   sort: ItemSortKey
   view: 'grid' | 'list'
+  density: GridDensity
   disposition: DispositionKind | 'all'
 }
 
 const STATUSES: readonly ItemStatus[] = ['owned', 'wishlist', 'disposed']
 const SORTS: readonly ItemSortKey[] = ['recent', 'name', 'cost', 'daily']
-const DISPOSITIONS: readonly (DispositionKind | 'all')[] = ['all', 'sold', 'discarded', 'other']
+const DISPOSITIONS: readonly (DispositionKind | 'all')[] = ['all', 'sold', 'retired', 'discarded', 'other']
 const MAX_QUERY_LENGTH = 200
 
 export const DEFAULT_LIST_SESSION_STATE: ListSessionState = {
@@ -29,6 +32,7 @@ export const DEFAULT_LIST_SESSION_STATE: ListSessionState = {
   categoryId: null,
   sort: 'recent',
   view: 'grid',
+  density: 'large',
   disposition: 'all',
 }
 
@@ -41,6 +45,7 @@ export function parseListSessionState(raw: unknown): ListSessionState {
     query: typeof value.query === 'string' ? value.query.slice(0, MAX_QUERY_LENGTH) : DEFAULT_LIST_SESSION_STATE.query,
     categoryId: typeof value.categoryId === 'string' && value.categoryId.trim() !== '' ? value.categoryId : null,
     sort: SORTS.includes(value.sort as ItemSortKey) ? (value.sort as ItemSortKey) : DEFAULT_LIST_SESSION_STATE.sort,
+    density: value.density === 'compact' || value.density === 'icons' ? value.density : 'large',
     view: value.view === 'list' ? 'list' : DEFAULT_LIST_SESSION_STATE.view,
     disposition: DISPOSITIONS.includes(value.disposition as DispositionKind | 'all')
       ? (value.disposition as DispositionKind | 'all')

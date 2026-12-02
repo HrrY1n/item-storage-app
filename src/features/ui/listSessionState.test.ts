@@ -18,7 +18,7 @@ function memoryStorage(initial: Record<string, string> = {}) {
 
 describe('parseListSessionState', () => {
   it('接受完整合法状态', () => {
-    const state = { status: 'wishlist', query: '耳机', categoryId: 'cat-1', sort: 'name', view: 'list', disposition: 'sold' }
+    const state = { status: 'wishlist', query: '耳机', categoryId: 'cat-1', sort: 'name', view: 'list', density: 'icons', disposition: 'sold' }
     expect(parseListSessionState(state)).toEqual(state)
   })
 
@@ -27,6 +27,11 @@ describe('parseListSessionState', () => {
       ...DEFAULT_LIST_SESSION_STATE,
       view: 'grid',
     })
+  })
+
+  it('旧会话和无效密度恢复到大卡片', () => {
+    expect(parseListSessionState({ status: 'disposed' }).density).toBe('large')
+    expect(parseListSessionState({ density: 'tiny' }).density).toBe('large')
   })
 
   it('view 仅接受 list，其余一律 grid', () => {
@@ -61,7 +66,7 @@ describe('parseListSessionState', () => {
 describe('read/write', () => {
   it('写入后能原样读回', () => {
     const storage = memoryStorage()
-    const state = { status: 'disposed' as const, query: 'ipad', categoryId: 'c1', sort: 'cost' as const, view: 'list' as const, disposition: 'all' as const }
+    const state = { status: 'disposed' as const, query: 'ipad', categoryId: 'c1', sort: 'cost' as const, view: 'list' as const, density: 'compact' as const, disposition: 'retired' as const }
     expect(writeListSessionState(state, storage)).toBe(true)
     expect(readListSessionState(storage)).toEqual(state)
   })

@@ -1,7 +1,6 @@
 /** @type {import('tailwindcss').Config} */
 export default {
-  // This backend-only release serves the v2 web bundle. Inventory validation is Worker-only.
-  content: ['./index.html', './src/**/*.{ts,tsx}', '!./src/domain/itemInventory.ts'],
+  content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {
       /**

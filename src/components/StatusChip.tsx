@@ -43,6 +43,7 @@ export function StatusChip({ status, size = 'md' }: { status: ItemStatus; size?:
  */
 const DISPOSITION_TONES: Record<DispositionKind, string> = {
   sold: 'bg-success-soft text-success',
+  retired: 'bg-info-soft text-info',
   discarded: 'bg-surface-sunken text-ink-secondary',
   other: 'bg-info-soft text-info',
   // 兜底：数据库里真实存在的「有处置状态但没记录方式」。

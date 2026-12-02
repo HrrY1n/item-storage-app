@@ -68,6 +68,11 @@ export interface ListQuery {
   today?: string
 }
 
+export function matchesListStatus(item: Item, tab: ItemStatus): boolean {
+  const status = statusOf(item)
+  return status === tab || (tab === 'wishlist' && status === 'owned' && (item.wishRating ?? 0) > 0)
+}
+
 /**
  * 物品列表的筛选 + 排序（纯函数）。
  *
@@ -86,7 +91,7 @@ export function filterAndSortItems(
   const catIds = q.categoryId ? collectSubtreeIds(categories, q.categoryId) : null
 
   const filtered = items.filter((i) => {
-    if (statusOf(i) !== q.status) return false
+    if (!matchesListStatus(i, q.status)) return false
     if (catIds && !catIds.has(i.categoryId)) return false
     if (keyword === '') return true
     const tagText = tagNamesOf(i.id, links, tags).join(' ').toLowerCase()
@@ -104,5 +109,13 @@ export function filterAndSortItems(
     cost: (a, b) => (effectiveCostCents(b) ?? -Infinity) - (effectiveCostCents(a) ?? -Infinity),
     daily: (a, b) => (dailyCostOf(b, today) ?? -Infinity) - (dailyCostOf(a, today) ?? -Infinity),
   }
-  return [...filtered].sort(cmp[sort])
+  if (sort !== 'cost' && sort !== 'daily') return filtered.sort(cmp[sort])
+  return filtered.sort((a, b) => {
+    const left = a.currency ?? 'CNY'
+    const right = b.currency ?? 'CNY'
+    if (left === right) return cmp[sort](a, b)
+    if (left === 'CNY') return -1
+    if (right === 'CNY') return 1
+    return left.localeCompare(right)
+  })
 }

@@ -1,4 +1,5 @@
-import { Link, NavLink, useLocation } from 'react-router'
+import { Link, matchPath, NavLink, useLocation } from 'react-router'
+import { mainTabs } from '../features/ui/mainTabs'
 
 /** 概览：仪表盘式图形（一条趋势线 + 坐标基线），形状与其他三个 tab 明显不同 */
 function OverviewIcon({ active }: { active: boolean }) {
@@ -40,12 +41,8 @@ function SearchIcon({ active }: { active: boolean }) {
   )
 }
 
-const tabs = [
-  { to: '/', label: '概览', Icon: OverviewIcon, end: true },
-  { to: '/items', label: '列表', Icon: ListIcon, end: false },
-  { to: '/categories', label: '分类', Icon: GridIcon, end: false },
-  { to: '/search', label: '搜索', Icon: SearchIcon, end: false },
-]
+const icons = { overview: OverviewIcon, items: ListIcon, categories: GridIcon, search: SearchIcon }
+const tabs = mainTabs.map(tab => ({ ...tab, Icon: icons[tab.id] }))
 
 /** 手机底栏、桌面侧栏共用同一组入口。 */
 export default function BottomNav() {
@@ -64,11 +61,12 @@ export default function BottomNav() {
       <div className="nav-body">
         <div className="nav-links chrome">
           <span className="nav-indicator" aria-hidden="true" />
-          {tabs.map(({ to, label, Icon, end }) => (
+          {tabs.map(({ to, label, end, Icon }) => (
             <NavLink
               key={to}
               to={to}
               end={end}
+              state={matchPath({ path: to, end }, location.pathname) ? undefined : { tabPressFrom: location.key }}
               className="nav-link group"
             >
               {({ isActive }) => (

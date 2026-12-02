@@ -157,9 +157,9 @@ describe('readAndValidateBackup：正常路径', () => {
     expect(r.payload.appMeta.seeded).toBe('1')
   })
 
-  it('schema v3 导出：manifest 版本为 3，data.json 含购买与生命周期字段', async () => {
+  it('schema v4 导出：manifest 版本为 4，data.json 含购买与生命周期字段', async () => {
     const { zip, manifest } = await buildBackupArchive(makeSnapshot())
-    expect(manifest.schemaVersion).toBe(3)
+    expect(manifest.schemaVersion).toBe(4)
     const raw = JSON.parse(await zip.file('data.json')!.async('string'))
     expect(raw.items[0].purchaseDate).toBe('2026-01-01')
     expect(raw.items[0].purchasePriceCents).toBe(149_900)
@@ -167,7 +167,7 @@ describe('readAndValidateBackup：正常路径', () => {
     expect(raw.items[0].purchasePlatform).toBe('jd')
   })
 
-  it('schema v3 恢复：购买信息与生命周期字段完整还原，版本号为 3', async () => {
+  it('schema v4 恢复：购买信息与生命周期字段完整还原，版本号为 4', async () => {
     const { zip } = await buildBackupArchive(makeSnapshot())
     const r = await readAndValidateBackup(await zipBytes(zip))
     expect(r.ok).toBe(true)
@@ -176,10 +176,10 @@ describe('readAndValidateBackup：正常路径', () => {
     expect(r.payload.items[0].purchasePriceCents).toBe(149_900)
     expect(r.payload.items[0].additionalCostCents).toBe(20_000)
     expect(r.payload.items[0].purchasePlatform).toBe('jd')
-    expect(r.payload.appMeta.schemaVersion).toBe('3')
+    expect(r.payload.appMeta.schemaVersion).toBe('4')
   })
 
-  it('v1 旧备份可导入：购买与生命周期字段迁移为默认值，版本号升级为 3', async () => {
+  it('v1 旧备份可导入：购买与生命周期字段迁移为默认值，版本号升级为 4', async () => {
     const { zip, manifest, data } = await buildBackupArchive(makeSnapshot())
     // 手工降级为 v1 备份：manifest 版本改 1，Item 删除购买信息字段
     const v1Manifest = { ...manifest, schemaVersion: 1 }
@@ -199,7 +199,7 @@ describe('readAndValidateBackup：正常路径', () => {
     expect(r.payload.items[0].purchasePriceCents).toBeNull()
     expect(r.payload.items[0].additionalCostCents).toBeNull()
     expect(r.payload.items[0].purchasePlatform).toBeNull()
-    expect(r.payload.appMeta.schemaVersion).toBe('3')
+    expect(r.payload.appMeta.schemaVersion).toBe('4')
   })
 
   it('v1 manifest + v2 数据（带购买字段）也能通过校验（向后兼容读取）', async () => {

@@ -11,6 +11,7 @@
  * - 任何一项校验失败都返回 ok:false + 原因，**绝不部分写入**。
  */
 
+import { readItemInventory } from './itemInventory'
 import {
   isAssetKind,
   type Asset,
@@ -36,13 +37,13 @@ import { hasCategoryCycle } from './categoryTree'
  *      （status / warrantyExpiresAt / disposedAt / disposalMethod /
  *        salePriceCents / disposalNote）
  */
-export const BACKUP_SCHEMA_VERSION = 3
+export const BACKUP_SCHEMA_VERSION = 4
 
 /**
  * 本应用可接受的备份格式版本集合。
  * v1（无购买信息）与 v2（无生命周期）导入时都会自动补默认值，**不丢任何字段**。
  */
-const SUPPORTED_SCHEMA_VERSIONS: readonly number[] = [1, 2, 3]
+const SUPPORTED_SCHEMA_VERSIONS: readonly number[] = [1, 2, 3, 4]
 
 /**
  * 需要从备份中迁移的 appMeta 键。
@@ -180,6 +181,9 @@ function validateItem(raw: unknown, i: number, schemaVersion: number): Validatio
   if (!isString(raw.updatedAt)) return { ok: false, error: `items[${i}].updatedAt 无效` }
   if (!isNullableString(raw.deletedAt)) return { ok: false, error: `items[${i}].deletedAt 无效` }
 
+  const inventory = readItemInventory(schemaVersion >= 4 ? raw : {})
+  if (!inventory) return { ok: false, error: `items[${i}] 的数量、心愿程度或照片列表无效` }
+
   // v2 购买信息字段：v1 旧备份一律迁移为 null；v2 备份必须带类型正确的字段
   let purchaseDate: string | null = null
   let purchasePriceCents: number | null = null
@@ -265,6 +269,7 @@ function validateItem(raw: unknown, i: number, schemaVersion: number): Validatio
   return {
     ok: true,
     value: {
+      ...inventory,
       id: raw.id,
       name: raw.name,
       categoryId: raw.categoryId,

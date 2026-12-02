@@ -7,12 +7,13 @@ import { onSyncDirty } from '../db/syncDirty'
 import { SyncEngine } from '../features/sync/syncEngine'
 import { fromBase64Url, toBase64Url } from './syncBytes'
 import { SyncTransport, type TransportHost } from '../features/sync/syncTransport'
-import { LOCAL_CHANGE_DEBOUNCE_MS } from '../features/sync/syncPolicy'
+import { LOCAL_CHANGE_DEBOUNCE_MS, type SyncErrorKind } from '../features/sync/syncPolicy'
 import {
   createLocalChangeDebouncer,
   realTimerHost,
 } from '../features/sync/localChangeDebounce'
 import type { SyncReason } from '../features/sync/syncPolicy'
+import { apiFetch, apiOrigin } from './apiClient'
 
 /**
  * 同步的**浏览器侧唯一装配点**（与 services/pwaUpdate.ts 同一模式）。
@@ -26,8 +27,8 @@ import type { SyncReason } from '../features/sync/syncPolicy'
 
 let engine: SyncEngine | null = null
 
-/** Worker 的地址。与线上部署同源，因此不需要额外配置。 */
-const WORKER_BASE = typeof location === 'undefined' ? '' : location.origin
+/** 网页使用同源 Worker；iOS 使用打包时确定的 HTTPS 服务地址。 */
+const WORKER_BASE = apiOrigin()
 
 function createHost(): TransportHost {
   return {
@@ -36,7 +37,7 @@ function createHost(): TransportHost {
     async fetch(url, init) {
       // ⚠️ signal 必须透传给 fetch，否则超时完全无效
       // （这是 Phase 3B 复审发现的真实缺陷：只建了 AbortController 没接线）
-      const res = await fetch(url, { ...init, signal: init.signal })
+      const res = await apiFetch(url, { ...init, signal: init.signal })
       return {
         status: res.status,
         text: () => res.text(),
@@ -129,10 +130,10 @@ export function getSyncEngine(): SyncEngine {
  * 配对码的载荷结构。注意它包含明文 secret，**只在配对期间存在于内存**。
  *
  * ⚠️ 刻意**不含 workerBaseUrl**（Phase 3B 复审第 11 条）：
- *   同步 API 与 App 同源，因此永远用 `location.origin`。
+ *   网页使用同源地址，iOS 使用构建时确定的地址。
  *   若让配对码携带地址，一个恶意/篡改过的配对码就能把 secret
  *   引导到第三方 origin 上 —— 那等于把凭据主动送出去。
- *   同源也意味着省掉了"配对码在不同环境（局域网预览 / 线上）间不通用"的麻烦。
+ *   配对码不能改变服务地址，避免把 secret 发送给非预期服务。
  */
 export interface PairingPayload {
   v: 1
@@ -277,18 +278,15 @@ export async function hasSyncSpace(): Promise<boolean> {
  * @returns 成功时带上云端记录数，供 UI 询问用户数据方向
  */
 export async function validateJoinPairingCode(payload: PairingPayload): Promise<
-  { ok: true; recordCount: number } | { ok: false; reason: 'rejected' | 'offline' }
+  { ok: true; recordCount: number } | { ok: false; reason: SyncErrorKind }
 > {
   const transport = new SyncTransport(createHost(), {
     baseUrl: WORKER_BASE,
     deviceId: 'join-check',
     secret: payload.secret,
   })
-  // 已认证的 status：secret 错就是 401 → 'rejected'
   const status = await transport.status()
-  if (!status.ok) {
-    return { ok: false, reason: status.kind === 'offline' ? 'offline' : 'rejected' }
-  }
+  if (!status.ok) return { ok: false, reason: status.kind }
   // ⚠️ 此刻**不写任何本地状态**：enabled 仍是 false，绝不会自动 push/pull。
   return { ok: true, recordCount: status.recordCount }
 }

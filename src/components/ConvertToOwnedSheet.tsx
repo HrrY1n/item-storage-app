@@ -1,3 +1,4 @@
+import { CURRENCY_SYMBOLS } from '../domain/currency'
 import { useEffect, useState } from 'react'
 import ModalLayer from './ModalLayer'
 import type { Item, PurchasePlatform } from '../domain/types'
@@ -107,7 +108,7 @@ export default function ConvertToOwnedSheet({
           <div>
             <p className="mb-2 text-label text-ink-tertiary">购买价格</p>
             <div className={fieldShell}>
-              <span className="text-body text-ink-tertiary">¥</span>
+              <span className="text-body text-ink-tertiary">{CURRENCY_SYMBOLS[item.currency ?? 'CNY']}</span>
               <input
                 value={priceText}
                 onChange={(e) => amount(e.target.value, setPriceText)}
@@ -120,7 +121,7 @@ export default function ConvertToOwnedSheet({
           <div>
             <p className="mb-2 text-label text-ink-tertiary">附加花费</p>
             <div className={fieldShell}>
-              <span className="text-body text-ink-tertiary">¥</span>
+              <span className="text-body text-ink-tertiary">{CURRENCY_SYMBOLS[item.currency ?? 'CNY']}</span>
               <input
                 value={extraText}
                 onChange={(e) => amount(e.target.value, setExtraText)}

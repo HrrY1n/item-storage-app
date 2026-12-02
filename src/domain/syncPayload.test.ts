@@ -25,6 +25,8 @@ describe('Item 载荷', () => {
   it('往返一致', () => {
     const item = makeItem({
       name: 'AirPods Pro 2',
+      currency: 'USD', quantity: 4, wishRating: 3, photoAssetIds: ['photo'], purchasePriceIsTotal: true,
+      containerPath: '家/客厅', usageCount: 4, expiresOn: '2027-01-15',
       note: '通勤降噪用',
       categoryId: 'cat-01',
       iconAssetId: 'preset-earbuds',

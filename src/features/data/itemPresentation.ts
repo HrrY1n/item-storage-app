@@ -25,12 +25,13 @@ import type { Item } from '../../domain/types'
  * 它显示中性的「已处置」，**不伪装成 other**，
  * 也不计入已售出 / 已丢弃 / 其他处置任何一类的数量。
  */
-export type DispositionKind = 'sold' | 'discarded' | 'other' | 'unspecified'
+export type DispositionKind = 'sold' | 'discarded' | 'retired' | 'other' | 'unspecified'
 
 /** 徽标文案。`unspecified` 是中性兜底，不暗示任何处置方式。 */
 export const DISPOSITION_BADGE_LABELS: Record<DispositionKind, string> = {
   sold: '已售出',
   discarded: '已丢弃',
+  retired: '已退役',
   other: '其他处置',
   unspecified: '已处置',
 }
@@ -142,7 +143,7 @@ export function itemPresentation(item: Item, ctx: PresentationContext): ItemPres
 
   const days = ownershipDaysOf(item, ctx.today)
   const daily = dailyCostOf(item, ctx.today)
-  const grossTotal = calculateTotalCostCents(item.purchasePriceCents, item.additionalCostCents)
+  const grossTotal = calculateTotalCostCents(item.purchasePriceCents, item.additionalCostCents, item.quantity, item.purchasePriceIsTotal)
 
   // 出售回收：仅sold 且确实记录了金额才存在。
   // ⚠️ 「出售但没填金额」≠「出售 0 元」—— 前者不计算盈亏（见 lifecycle.test.ts:174）。
@@ -152,13 +153,13 @@ export function itemPresentation(item: Item, ctx: PresentationContext): ItemPres
   const metrics: PresentationMetric[] = []
   if (days !== null) metrics.push({ label: '持有天数', value: `${days} 天` })
   if (saleRecovery !== null) {
-    metrics.push({ label: '出售回收', value: formatCentsCard(saleRecovery) })
+    metrics.push({ label: '出售回收', value: formatCentsCard(saleRecovery, item.currency) })
   } else if (grossTotal !== null) {
     // 丢弃 / 其他 / 持有 / 心愿：投入即最终成本
-    metrics.push({ label: '总投入', value: formatCentsCard(grossTotal) })
+    metrics.push({ label: '总投入', value: formatCentsCard(grossTotal, item.currency) })
   }
   if (daily !== null) {
-    metrics.push({ label: '日均成本', value: formatCentsCompact(daily), money: true })
+    metrics.push({ label: '日均成本', value: formatCentsCompact(daily, item.currency), money: true })
   }
 
   // ---- 财务行：仅 sold ----
@@ -168,13 +169,13 @@ export function itemPresentation(item: Item, ctx: PresentationContext): ItemPres
     if (profitLoss > 0) {
       finance = {
         label: '盈亏',
-        value: `盈利 ${formatCentsCard(profitLoss)}`,
+        value: `盈利 ${formatCentsCard(profitLoss, item.currency)}`,
         tone: 'positive',
       }
     } else if (profitLoss < 0) {
       finance = {
         label: '盈亏',
-        value: `亏损 ${formatCentsCard(-profitLoss)}`,
+        value: `亏损 ${formatCentsCard(-profitLoss, item.currency)}`,
         tone: 'negative',
       }
     } else {
@@ -188,7 +189,7 @@ export function itemPresentation(item: Item, ctx: PresentationContext): ItemPres
     overlay,
     subtitle,
     metrics,
-    grossText: grossTotal === null ? null : formatCentsCard(grossTotal),
+    grossText: grossTotal === null ? null : formatCentsCard(grossTotal, item.currency),
     finance,
   }
 }
@@ -203,7 +204,7 @@ export function dispositionCounts(items: readonly Item[]): Record<
   DispositionKind | 'all',
   number
 > {
-  const counts = { all: 0, sold: 0, discarded: 0, other: 0, unspecified: 0 }
+  const counts = { all: 0, sold: 0, discarded: 0, retired: 0, other: 0, unspecified: 0 }
   for (const item of items) {
     if (!isDisposed(item)) continue
     counts.all += 1

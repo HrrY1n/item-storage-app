@@ -127,9 +127,29 @@ async function run() {
   check('1. 空库首次启动显示 Empty State（还没有物品 / 0 件）', emptyState && emptyCount)
   await s.shot('01-empty-home')
 
+  /* 用户可见的四个主导航入口，依次确认名称、顺序和页面内容。 */
+  const expectedTabs = [
+    { label: '概览', path: '/', content: '还没有物品' },
+    { label: '列表', path: '/items', content: '物品管理' },
+    { label: '分类', path: '/categories', content: '数码与电子' },
+    { label: '搜索', path: '/search', content: '试试搜索名称、标签、分类或备注' },
+  ]
+  const tabSelector = 'nav[aria-label="主导航"] .nav-links a'
+  const tabLabels = await s.ev(`Array.from(document.querySelectorAll(${JSON.stringify(tabSelector)}), a => a.textContent.trim())`)
+  check('1b. 底栏依次为概览、列表、分类、搜索', JSON.stringify(tabLabels) === JSON.stringify(expectedTabs.map(tab => tab.label)), tabLabels.join('、'))
+  for (const { label, path, content } of expectedTabs) {
+    const clicked = await s.clickText(tabSelector, label)
+    const pageReady = `location.pathname === ${JSON.stringify(path)}
+      && document.querySelector('nav .nav-links a[aria-current="page"]')?.textContent.trim() === ${JSON.stringify(label)}
+      && document.querySelector('main')?.innerText.includes(${JSON.stringify(content)})`
+    for (let attempt = 0; attempt < 20 && !await s.ev(pageReady); attempt++) await sleep(100)
+    check(`1c. 点击「${label}」打开对应页面`, clicked === 'clicked' && await s.ev(pageReady))
+  }
+
   /* ---- 2. 新增 AirPods Pro 2 ---- */
   await s.nav(`${BASE}/items/new`, '新增物品')
-  await s.clickText('button', '点击本行更换图标')
+  await s.ev(`document.querySelector('button[aria-label="更换物品图标"]').click()`)
+  await s.clickText('button', '图标库')
   await sleep(300)
   await s.clickText('[role="dialog"] button', '数码')
   await sleep(200)
@@ -143,40 +163,45 @@ async function run() {
   await s.clickText('button', '音频设备')
   await s.ev(`document.querySelector('dialog[aria-label="分类"] header button').click()`)
   await sleep(400)
+  await s.clickText('button', '请选择标签')
   // 新建标签 #Apple #常用（空库中没有现成标签）
   await s.focusByPlaceholder('新建标签')
   await s.type('Apple')
-  await s.clickText('button', '添加')
+  await s.ev(`[...document.querySelectorAll('button')].find(b => b.textContent.trim() === '添加')?.click()`)
   await sleep(300)
   await s.focusByPlaceholder('新建标签')
   await s.type('常用')
-  await s.clickText('button', '添加')
+  await s.ev(`[...document.querySelectorAll('button')].find(b => b.textContent.trim() === '添加')?.click()`)
   await sleep(300)
   await s.clickText('header button', '保存')
   await sleep(1200)
-  const url1 = await s.ev('location.href')
-  const createdOk = /\/items\/[^/]+$/.test(url1) && (await s.has('AirPods Pro 2'))
-  check('2. 新增后进入详情页并显示物品', createdOk, url1.split('/').pop())
-  const itemUrl = url1
-  await s.shot('02-created-detail')
+  const onList = await s.ev("location.pathname === '/items'")
+  check('2. 保存后回到列表并出现新物品', onList && await s.has('AirPods Pro 2'))
+  await s.shot('02-created-list')
+  await s.clickText('a[href^="/items/"]', 'AirPods Pro 2')
+  await sleep(700)
+  const itemUrl = await s.ev('location.origin + location.pathname')
+  check('2b. 点选新物品打开详情', /\/items\/[^/]+$/.test(itemUrl) && await s.has('物品详情'))
 
   /* ---- 3. 刷新后仍存在 ---- */
   await s.reload('AirPods Pro 2')
   check('3. 刷新后物品仍存在（详情页）', await s.has('AirPods Pro 2'))
   await s.nav(`${BASE}/`, '1 件物品')
   check('3b. 首页显示真实数量（1 件物品）与卡片', (await s.has('1 件物品')) && (await s.has('AirPods Pro 2')))
+  check('3c. 概览没有容器入口', !await s.ev(`!!document.querySelector('main a[href^="/containers"]') || document.querySelector('main').innerText.includes('容器')`))
   await s.shot('03-home-after-create')
 
   /* ---- 4. 编辑：加 #白色 + 备注 ---- */
-  await s.nav(`${itemUrl}/edit`, '编辑物品')
+  await s.nav(`${itemUrl}/edit`, '物品详情')
   await sleep(500)
   await s.focusByPlaceholder('新建标签')
   await s.type('白色')
-  await s.clickText('button', '添加')
+  await s.ev(`[...document.querySelectorAll('[data-record-section="tags"] button')].find(b => b.textContent.trim() === '添加')?.click()`)
+  for (let retry = 0; retry < 30 && !await s.has('白色'); retry++) await sleep(100)
   await sleep(300)
   await s.focusByPlaceholder('可选')
   await s.type('通勤降噪用')
-  await s.clickText('header button', '保存')
+  await s.ev(`document.querySelector('button[aria-label="保存"]').click()`)
   await sleep(1200)
   const edited = (await s.has('白色')) && (await s.has('通勤降噪用'))
   check('4. 编辑后详情页显示 #白色 与备注', edited)
@@ -231,6 +256,22 @@ async function run() {
   await s.nav(`${BASE}/`, '概览')
   await s.reload('概览')
   check('8. 刷新后删除状态保持（回到 Empty State）', await s.has('还没有物品'))
+
+  /* 日历事件刷新后可用，也不会增加物品数量。 */
+  await s.ev(`document.querySelector('main a[aria-label="查看日历"]').click()`)
+  for (let i = 0; i < 20 && !(await s.has('创建事件')); i++) await sleep(100)
+  check('8b. 空库也能从概览打开日历', await s.ev(`location.pathname === '/calendar'`) && await s.has('创建事件'))
+  await s.clickText('button', '创建事件')
+  await s.focusByPlaceholder('事件名称')
+  await s.type('更换滤芯')
+  await s.clickText('dialog button', '保存事件')
+  await sleep(450)
+  await s.reload('更换滤芯')
+  await s.clickText('button', '时间线')
+  check('9. 新事件在日历与月时间线均可见', await s.has('更换滤芯'))
+  await s.clickText(tabSelector, '概览')
+  await sleep(400)
+  check('10. 独立日历事件不会算作物品', await s.has('还没有物品'))
 
   console.log(results.join('\n'))
   console.log(failures === 0 ? 'ALL CHECKS PASSED' : `${failures} CHECK(S) FAILED`)
