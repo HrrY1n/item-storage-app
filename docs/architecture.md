@@ -62,6 +62,8 @@ Local-first invariant：保存、编辑和删除先提交 IndexedDB；网络失�
 
 Worker 的认证限流只拦错误凭据；正确恢复码始终可用，不因其他请求的失败计数被锁住。兜底日志只记录通用错误标签，避免 JSON 解析异常把请求原文带入日志。
 
+同一恢复码适用于 v2 和 v3。旧 PWA 使用无版本的 `GET /api/sync/status`，新版显式请求 `?protocolVersion=3`。Worker 按请求版本返回数据。旧版改名或补传离线记录时，D1 在写入事务中保留旧版无法表示的字段。日历事件和容器仅在 v3 中可见。旧 PWA 升级后会先发送待同步记录，然后从游标 0 重读一次完整数据，以补齐旧游标之前的新版字段。照片文件仍通过 ZIP 迁移。
+
 本地写入经 2.5 秒 debounce 聚合，引擎串行执行。`visible` 前台恢复触发受 60 秒节流；`boot`、`manual`、`online` 和 `local-change` 不受该节流限制，避免已保存的改动因节流而滞留。判定与覆盖用例见 `src/features/sync/syncPolicy.ts` 及对应测试。
 
 ## 4. 会话、恢复和关闭边界

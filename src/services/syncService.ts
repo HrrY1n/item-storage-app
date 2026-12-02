@@ -7,7 +7,7 @@ import { onSyncDirty } from '../db/syncDirty'
 import { SyncEngine } from '../features/sync/syncEngine'
 import { fromBase64Url, toBase64Url } from './syncBytes'
 import { SyncTransport, type TransportHost } from '../features/sync/syncTransport'
-import { LOCAL_CHANGE_DEBOUNCE_MS } from '../features/sync/syncPolicy'
+import { LOCAL_CHANGE_DEBOUNCE_MS, type SyncErrorKind } from '../features/sync/syncPolicy'
 import {
   createLocalChangeDebouncer,
   realTimerHost,
@@ -278,18 +278,15 @@ export async function hasSyncSpace(): Promise<boolean> {
  * @returns 成功时带上云端记录数，供 UI 询问用户数据方向
  */
 export async function validateJoinPairingCode(payload: PairingPayload): Promise<
-  { ok: true; recordCount: number } | { ok: false; reason: 'rejected' | 'offline' }
+  { ok: true; recordCount: number } | { ok: false; reason: SyncErrorKind }
 > {
   const transport = new SyncTransport(createHost(), {
     baseUrl: WORKER_BASE,
     deviceId: 'join-check',
     secret: payload.secret,
   })
-  // 已认证的 status：secret 错就是 401 → 'rejected'
   const status = await transport.status()
-  if (!status.ok) {
-    return { ok: false, reason: status.kind === 'offline' ? 'offline' : 'rejected' }
-  }
+  if (!status.ok) return { ok: false, reason: status.kind }
   // ⚠️ 此刻**不写任何本地状态**：enabled 仍是 false，绝不会自动 push/pull。
   return { ok: true, recordCount: status.recordCount }
 }

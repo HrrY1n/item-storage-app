@@ -166,7 +166,7 @@ export class SyncTransport {
    *200 = 有效，401 = 无效。
    */
   async status(): Promise<{ ok: true; recordCount: number; currentRevision: number } | { ok: false; kind: SyncErrorKind }> {
-    const res = await this.call('/api/sync/status', { method: 'GET', auth: true })
+    const res = await this.call(`/api/sync/status?protocolVersion=${SYNC_PROTOCOL_VERSION}`, { method: 'GET', auth: true })
     if (res.status === 0) return { ok: false, kind: 'offline' }
     if (res.status !== 200) return { ok: false, kind: classifyStatus(res.status) }
     const data = asRecord(res.data)
@@ -213,12 +213,14 @@ export class SyncTransport {
       clientUpdatedAt: string
       baseRevision: number
     }>,
+    preserveMissingInventory = false,
   ): Promise<PushOutcome> {
     // queueEntryId 只是回执用的关联 id，服务端原样回传，
     // 让客户端能精确知道哪些 outbox 条目可以出队。
     const res = await this.call('/api/sync/push', {
       method: 'POST',
-      body: { protocolVersion: SYNC_PROTOCOL_VERSION, deviceId: this.config.deviceId, changes },
+      body: { protocolVersion: SYNC_PROTOCOL_VERSION, deviceId: this.config.deviceId, changes,
+        ...(preserveMissingInventory ? { preserveMissingInventory: true } : {}) },
       auth: true,
     })
     if (res.status === 0) return { ok: false, kind: 'offline' }

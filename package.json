@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "postbuild": "node scripts/build-worker-assets.mjs --record",
     "build:ios": "tsc -b && vite build --mode ios && cap sync ios",
     "preview": "vite preview",
     "typecheck": "tsc -b",

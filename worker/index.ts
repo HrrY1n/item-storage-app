@@ -44,7 +44,10 @@ import {
   SELECT_AUTH_SQL,
 } from './syncSql'
 import { executePush } from './pushPipeline'
-import { SYNC_PROTOCOL_VERSION, validInventoryPayload } from '../src/domain/syncProtocol'
+import {
+  CURRENT_SYNC_PROTOCOL_VERSION, LEGACY_SYNC_PROTOCOL_VERSION, isSyncProtocolVersion,
+  legacyItemPayload, validInventoryPayload, type SyncProtocolVersion,
+} from '../src/domain/syncWire'
 import { handleRecognition, type RecognitionEnv } from './recognition'
 
 interface Env extends RecognitionEnv {
@@ -134,9 +137,8 @@ async function authenticate(request: Request, env: Env): Promise<Response | null
 async function handleBootstrap(request: Request, env: Env): Promise<Response> {
   const rawBody = await request.json()
   const body = isRecord(rawBody) ? rawBody : {}
-  if (body.protocolVersion !== undefined && body.protocolVersion !== SYNC_PROTOCOL_VERSION) {
-    return fail(426, 'protocol-version-required')
-  }
+  const protocolVersion = body.protocolVersion === undefined ? LEGACY_SYNC_PROTOCOL_VERSION : body.protocolVersion
+  if (!isSyncProtocolVersion(protocolVersion)) return fail(426, 'protocol-version-required')
   const secret = body.secret
   if (typeof secret !== 'string' || secret.length < 32) {
     return fail(400, 'weak-secret')
@@ -159,11 +161,20 @@ async function handleBootstrap(request: Request, env: Env): Promise<Response> {
   }
 
   // ⚠️ secret 明文到此为止不再出现：库里只有哈希，响应里也不回显
-  return json({ protocolVersion: SYNC_PROTOCOL_VERSION, ok: true, keyId })
+  return json({ protocolVersion, ok: true, keyId })
+}
+
+function queryVersion(url: URL): SyncProtocolVersion | undefined {
+  const value = url.searchParams.get('protocolVersion')
+  if (value === String(LEGACY_SYNC_PROTOCOL_VERSION)) return LEGACY_SYNC_PROTOCOL_VERSION
+  if (value === String(CURRENT_SYNC_PROTOCOL_VERSION)) return CURRENT_SYNC_PROTOCOL_VERSION
 }
 
 /** 连通性 + 凭据校验（**已认证**）。B 设备用它校验配对码里的 secret。 */
-async function handleStatus(request: Request, env: Env): Promise<Response> {
+async function handleStatus(request: Request, env: Env, url: URL): Promise<Response> {
+  // The shipped v2 pairing flow sends no version on GET /status.
+  const protocolVersion = url.searchParams.get('protocolVersion') === null ? LEGACY_SYNC_PROTOCOL_VERSION : queryVersion(url)
+  if (!protocolVersion) return fail(426, 'protocol-version-required')
   const authErr = await authenticate(request, env)
   if (authErr !== null) return authErr
 
@@ -171,7 +182,7 @@ async function handleStatus(request: Request, env: Env): Promise<Response> {
     env.SYNC_DB.prepare(CURRENT_REVISION_SQL).bind().first<{ revision: number }>(),
     env.SYNC_DB.prepare(COUNT_RECORDS_SQL).bind().first<{ n: number }>(),
   ])
-  return json({ protocolVersion: SYNC_PROTOCOL_VERSION, currentRevision: revision?.revision ?? 0, recordCount: count?.n ?? 0 })
+  return json({ protocolVersion, currentRevision: revision?.revision ?? 0, recordCount: count?.n ?? 0 })
 }
 
 async function handlePush(request: Request, env: Env): Promise<Response> {
@@ -180,9 +191,13 @@ async function handlePush(request: Request, env: Env): Promise<Response> {
 
   const rawBody = await request.json()
   const body = isRecord(rawBody) ? rawBody : {}
-  if (body.protocolVersion !== SYNC_PROTOCOL_VERSION) return fail(426, 'protocol-version-required')
+  const protocolVersion = body.protocolVersion
+  if (!isSyncProtocolVersion(protocolVersion)) return fail(426, 'protocol-version-required')
+  if (body.preserveMissingInventory !== undefined && typeof body.preserveMissingInventory !== 'boolean') {
+    return fail(400, 'bad-preserve-missing-inventory')
+  }
   const deviceId = typeof body.deviceId === 'string' && body.deviceId !== '' ? body.deviceId : 'unknown'
-  const changes = Array.isArray(body.changes) && body.changes.every(isPushChange)
+  const changes = Array.isArray(body.changes) && body.changes.every(change => isPushChange(change, protocolVersion))
     ? (body.changes as PushChange[])
     : null
   if (changes === null) return fail(400, 'bad-changes')
@@ -190,19 +205,21 @@ async function handlePush(request: Request, env: Env): Promise<Response> {
 
   // 编排（preload / 判定 / 整批 + 最多一次完整重试）都在 pushPipeline，
   // 那里用真实 SQLite 做过回归测试；本文件只做 HTTP 装配。
-  const outcome = await executePush(env.SYNC_DB, changes, deviceId)
+  const legacy = protocolVersion === LEGACY_SYNC_PROTOCOL_VERSION
+  const writes = legacy ? changes.map(change => change.entity === 'item'
+    ? { ...change, payload: legacyItemPayload(change.payload as Record<string, unknown>) } : change) : changes
+  const outcome = await executePush(env.SYNC_DB, writes, deviceId, legacy || body.preserveMissingInventory === true)
   if (!outcome.ok) return fail(500, outcome.error)
 
-  return json({ protocolVersion: SYNC_PROTOCOL_VERSION, ...outcome.result })
+  return json({ protocolVersion, ...outcome.result })
 }
 
 async function handlePull(request: Request, env: Env, url: URL): Promise<Response> {
   const authErr = await authenticate(request, env)
   if (authErr !== null) return authErr
 
-  if (url.searchParams.get('protocolVersion') !== String(SYNC_PROTOCOL_VERSION)) {
-    return fail(426, 'protocol-version-required')
-  }
+  const protocolVersion = queryVersion(url)
+  if (!protocolVersion) return fail(426, 'protocol-version-required')
   const afterRaw = url.searchParams.get('after')
   const after = afterRaw === null ? 0 : Number(afterRaw)
   if (!Number.isSafeInteger(after) || after < 0) return fail(400, 'bad-after')
@@ -224,21 +241,32 @@ async function handlePull(request: Request, env: Env, url: URL): Promise<Respons
       device_id: string
     }>()
 
-  return json({ protocolVersion: SYNC_PROTOCOL_VERSION, ...buildPullPage(rows.results ?? [], after, limit) })
+  const page = buildPullPage(rows.results ?? [], after, limit)
+  if (protocolVersion === LEGACY_SYNC_PROTOCOL_VERSION) {
+    page.changes = page.changes.map(change => {
+      if (change.entity !== 'item' || !isRecord(change.payload)) return change
+      if (change.payload.recordKind) {
+        // Advance the old cursor without materializing a calendar event or container as an item.
+        return { ...change, payload: {}, deletedAt: change.deletedAt ?? change.clientUpdatedAt }
+      }
+      return { ...change, payload: legacyItemPayload(change.payload) }
+    })
+  }
+  return json({ protocolVersion, ...page })
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function isPushChange(value: unknown): value is PushChange {
+function isPushChange(value: unknown, protocolVersion: SyncProtocolVersion): value is PushChange {
   if (!isRecord(value)) return false
   return (
     typeof value.queueId === 'string' && value.queueId !== '' &&
     (value.entity === 'item' || value.entity === 'category' || value.entity === 'tag') &&
     typeof value.entityId === 'string' && value.entityId !== '' &&
     typeof value.payload === 'object' && value.payload !== null && !Array.isArray(value.payload) &&
-    (value.entity !== 'item' || validInventoryPayload(value.payload)) &&
+    (value.entity !== 'item' || validInventoryPayload(value.payload, protocolVersion)) &&
     (value.deletedAt === null || typeof value.deletedAt === 'string') &&
     typeof value.clientUpdatedAt === 'string' && value.clientUpdatedAt !== '' &&
     Number.isSafeInteger(value.baseRevision) && (value.baseRevision as number) >= 0 &&
@@ -266,7 +294,7 @@ export default {
         const authErr = await authenticate(request, env)
         return authErr ?? await handleRecognition(request, env)
       }
-      if (path === '/api/sync/status' && request.method === 'GET') return await handleStatus(request, env)
+      if (path === '/api/sync/status' && request.method === 'GET') return await handleStatus(request, env, url)
       if (path === '/api/sync/bootstrap' && request.method === 'POST') return await handleBootstrap(request, env)
       if (path === '/api/sync/push' && request.method === 'POST') return await handlePush(request, env)
       if (path === '/api/sync/pull' && request.method === 'GET') return await handlePull(request, env, url)

@@ -1,6 +1,7 @@
 import { ulid } from 'ulid'
 import type { Table } from 'dexie'
 import { db } from '../db'
+import { SYNC_PROTOCOL_VERSION } from '../../domain/syncProtocol'
 import type {
   SyncConflict,
   SyncEntity,
@@ -156,6 +157,7 @@ export async function initCredentialsInTransaction(
     ...current,
     ...options,
     deviceId: ulid(),
+    lastPulledProtocolVersion: undefined,
     secret,
     keyId,
     lastError: null,
@@ -177,6 +179,7 @@ export async function disableInTransaction(
     secret: null,
     keyId: null,
     lastPulledRevision: 0,
+    lastPulledProtocolVersion: undefined,
     lastSyncAt: null,
     lastError: null,
     sessionEpoch: nextSessionEpoch(current),
@@ -233,6 +236,7 @@ export const syncRepository = {
     const current = await this.getState()
     await this.setState({
       lastPulledRevision: Math.max(pullRevision, current?.lastPulledRevision ?? 0),
+      lastPulledProtocolVersion: SYNC_PROTOCOL_VERSION,
       lastSyncAt: new Date().toISOString(),
       lastError: null,
     })
@@ -245,12 +249,16 @@ export const syncRepository = {
 
   /** 在会话仍然有效的同一事务里记录游标，旧响应不能推进新会话。 */
   async markSyncedForSession(session: SyncSession, pullRevision: number): Promise<boolean> {
-    return db.transaction('rw', [db.syncState], async () => {
+    return db.transaction('rw', [db.syncState, db.syncQueue], async () => {
       const current = await readStateFromTable(db.syncState)
       if (!isCurrentSession(current, session)) return false
+      // Edits made mid-replay were skipped during pull. Until they have been
+      // uploaded and read back, they may still be missing v3 fields.
+      const hydrated = current!.lastPulledProtocolVersion === SYNC_PROTOCOL_VERSION || await db.syncQueue.count() === 0
       await db.syncState.put({
         ...current!,
         lastPulledRevision: Math.max(pullRevision, current!.lastPulledRevision),
+        lastPulledProtocolVersion: hydrated ? SYNC_PROTOCOL_VERSION : undefined,
         lastSyncAt: new Date().toISOString(),
         lastError: null,
       })

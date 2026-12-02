@@ -31,6 +31,7 @@ import {
   buildUpsertBindValues,
   BUMP_REVISION_SQL,
   CATEGORY_GRAPH_SQL,
+  COMPAT_ITEM_UPSERT_SQL,
   CURRENT_REVISION_SQL,
   PRELOAD_CHUNK,
   PULL_TAG_KEYS_SQL,
@@ -123,9 +124,10 @@ export async function executePush(
   db: PushDatabase,
   changes: PushChange[],
   deviceId: string,
+  preserveMissingInventory = false,
 ): Promise<PushOutcome> {
   // ── 第一次：正常路径 ──────────────────────────────────────────────
-  const first = await attemptPush(db, changes, deviceId)
+  const first = await attemptPush(db, changes, deviceId, preserveMissingInventory)
   if (first.status === 'ok') {
     return { ok: true, result: { ...first.payload, currentRevision: await readCurrentRevision(db) } }
   }
@@ -135,7 +137,7 @@ export async function executePush(
   // 关键点：不能沿用第一次的 tagKeys / decisions —— 冲突恰恰说明
   // 预加载已经过期（别的设备在同一瞬间提交了同名 tag）。
   // 重新 preload 后 resolveTagDedup 会把重复项转成 merge-tag-into。
-  const second = await attemptPush(db, changes, deviceId)
+  const second = await attemptPush(db, changes, deviceId, preserveMissingInventory)
   if (second.status !== 'ok') return { ok: false, error: 'push-failed' }
 
   return { ok: true, result: { ...second.payload, currentRevision: await readCurrentRevision(db) } }
@@ -147,7 +149,7 @@ export async function executePush(
  * ⚠️ 返回 `retryable` 时**数据库没有任何副作用**（batch 已整批回滚），
  *   调用方可以安全地从头再来一次。
  */
-async function attemptPush(db: PushDatabase, changes: PushChange[], deviceId: string): Promise<Attempt> {
+async function attemptPush(db: PushDatabase, changes: PushChange[], deviceId: string, preserveMissingInventory: boolean): Promise<Attempt> {
   const { records: existingMap, tagKeys } = await preloadExisting(db, changes)
   const graphRows = await db.prepare(CATEGORY_GRAPH_SQL).bind().all<{ entity_id: string; payload: string }>()
   const existingCategories: CategoryParent[] = (graphRows.results ?? []).map((row) => ({
@@ -234,9 +236,8 @@ async function attemptPush(db: PushDatabase, changes: PushChange[], deviceId: st
     }
 
     // ⭐ 唯一的 bind 装配入口 —— 顺序由 buildUpsertBindValues 单点定义
-    upserts.push(
-      db.prepare(UPSERT_SQL).bind(...buildUpsertBindValues(change, deviceId, upserts.length)),
-    )
+    const sql = preserveMissingInventory && change.entity === 'item' ? COMPAT_ITEM_UPSERT_SQL : UPSERT_SQL
+    upserts.push(db.prepare(sql).bind(...buildUpsertBindValues(change, deviceId, upserts.length)))
     acceptedQueueIds.push(change.queueId)
 
     if (decision.recordConflict && existing !== null) {
@@ -263,7 +264,17 @@ async function attemptPush(db: PushDatabase, changes: PushChange[], deviceId: st
   try {
     // ⚠️ 顺序是 `[...upserts, bump]`，见 syncSql.ts 顶部推导 —— 唯一正确顺序。
     //   revision 分配与记录写入因此处于同一 transaction。
-    await db.batch([...upserts, db.prepare(BUMP_REVISION_SQL).bind(upserts.length)])
+    const results = await db.batch([...upserts, db.prepare(BUMP_REVISION_SQL).bind(upserts.length)])
+    // A tombstone or a v3-only record can win after preload. Report what the
+    // database actually accepted, including when a guard matched zero rows.
+    for (let i = upserts.length - 1; i >= 0; i--) {
+      if (results[i]?.meta?.changes !== 0) continue
+      const [queueId] = acceptedQueueIds.splice(i, 1)
+      const change = changes.find(entry => entry.queueId === queueId)!
+      ignored.push({ queueId, entity: change.entity, entityId: change.entityId, reason: 'protected-record' })
+      const conflict = conflicts.findIndex(entry => entry.queueId === queueId)
+      if (conflict >= 0) conflicts.splice(conflict, 1)
+    }
   } catch (err) {
     if ((hasTagChange && isTagUniqueConflict(err)) || isCategoryCycleConflict(err)) return { status: 'retryable' }
     return { status: 'failed' }

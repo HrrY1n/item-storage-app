@@ -278,7 +278,16 @@ export default function SettingsPage() {
       }
       const result = await validateJoinPairingCode(payload)
       if (!result.ok) {
-        show(result.reason === 'offline' ? '当前离线，请联网后重试' : '恢复码无效，请确认后重新粘贴')
+        const messages = {
+          unauthorized: '恢复码无效，请确认后重新粘贴',
+          protocol: '同步版本不兼容，请检查应用和同步服务是否已更新',
+          offline: '当前无法连接同步服务，请检查网络后重试',
+          'rate-limited': '验证请求过于频繁，请稍后重试',
+          server: '云同步服务暂时不可用，请稍后重试',
+          unknown: '暂时无法验证恢复码，请稍后重试',
+          conflict: '同步服务未能完成验证，请稍后重试',
+        }
+        show(messages[result.reason])
         return
       }
       // 校验通过 → 暂存待确认的方向（仍未启用同步）

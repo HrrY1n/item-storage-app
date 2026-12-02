@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../db/db'
 import { syncRepository } from '../db/repositories/syncRepository'
 import { itemRepository } from '../db/repositories/itemRepository'
@@ -8,6 +8,7 @@ import {
   encodePairingCode,
   hasSyncSpace,
   parsePairingCode,
+  validateJoinPairingCode,
   wipeSyncableLocalData,
 } from './syncService'
 
@@ -61,6 +62,20 @@ beforeEach(async () => {
 })
 
 describe('配对码编解码（最终审查第 3 条）', () => {
+  it.each([
+    [401, {}, 'unauthorized'], [426, {}, 'protocol'], [429, {}, 'rate-limited'], [503, {}, 'server'],
+    [200, { protocolVersion: 2, recordCount: 1, currentRevision: 2 }, 'protocol'],
+  ] as const)('配对失败时保留服务端原因并保全本地数据 (%s)', async (status, body, reason) => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify(body), { status }))
+    try {
+      const result = await validateJoinPairingCode({ v: 1, keyId: 'test', secret: 's'.repeat(40) })
+      expect(result).toEqual({ ok: false, reason })
+      expect(await db.categories.count()).toBe(1)
+      expect(await hasSyncSpace()).toBe(false)
+    } finally {
+      fetch.mockRestore()
+    }
+  })
   it('encode → parse 往返一致', () => {
     const code = encodePairingCode('s'.repeat(40), 'key-1')
     const parsed = parsePairingCode(code)

@@ -137,7 +137,7 @@ function makeDevice(opts: { online?: boolean } = {}): { engine: SyncEngine; host
       cloud.calls.push(`${init.method} ${url.split('?')[0]}`)
 
       // 模拟 Worker 的四个端点
-      if (url.endsWith('/api/sync/status')) {
+      if (url.endsWith(`/api/sync/status?protocolVersion=${SYNC_PROTOCOL_VERSION}`)) {
         return { status: 200, text: async () => JSON.stringify({ protocolVersion: SYNC_PROTOCOL_VERSION, currentRevision: 0, recordCount: cloud.recordCount }) }
       }
       if (url.endsWith('/api/sync/push')) {
@@ -203,6 +203,33 @@ beforeEach(async () => {
 })
 
 /* ---------------------------------------------------------------------- */
+
+it('upgrades an old cursor only after the offline outbox and full v3 pull succeed', async () => {
+  const { engine, host } = makeDevice()
+  await pairDevice('upgraded-pwa')
+  await cloud.push('ios', [{ entity: 'item', entityId: 'before-cursor', payload: { name: '原物品', quantity: 4 },
+    clientUpdatedAt: 't', deletedAt: null, baseRevision: 0 }])
+  await syncRepository.setState({ lastPulledRevision: 1 })
+  const local = await itemRepository.create({ ...baseInput, name: '离线录入' })
+  const fetch = host.fetch.bind(host)
+  const requests: Array<{ url: string; body?: string }> = []
+  host.fetch = async (url, init) => {
+    requests.push({ url, body: init.body })
+    return fetch(url, init)
+  }
+  cloud.failNextPush = true
+  expect((await engine.run()).ok).toBe(false)
+  expect((await syncRepository.listQueue()).map(row => row.entityId)).toContain(local.id)
+  expect((await syncRepository.getState())?.lastPulledProtocolVersion).toBeUndefined()
+  expect((await engine.run()).ok).toBe(true)
+  expect(JSON.parse(requests[1]!.body!)).toMatchObject({ protocolVersion: 3, preserveMissingInventory: true })
+  expect(new URL(requests[2]!.url).searchParams.get('after')).toBe('0')
+  expect((await db.items.get('before-cursor'))?.quantity).toBe(4)
+  expect(await syncRepository.pendingCount()).toBe(0)
+  expect((await syncRepository.getState())?.lastPulledProtocolVersion).toBe(3)
+  await engine.run()
+  expect(new URL(requests.at(-1)!.url).searchParams.get('after')).toBe('2')
+})
 
 describe('未启用同步时', () => {
   it('run() 直接空转，不发任何请求', async () => {

@@ -17,6 +17,7 @@ import {
   type SyncEntity,
 } from '../../domain/syncPayload'
 import type { Category, Item, Tag } from '../../domain/types'
+import { SYNC_PROTOCOL_VERSION } from '../../domain/syncProtocol'
 import { hasCategoryCycle } from '../../domain/categoryTree'
 import {
   chunk,
@@ -155,6 +156,7 @@ export class SyncEngine {
         secret: state.secret,
       }
       const activeSession = session
+      const replayInventory = state.lastPulledProtocolVersion !== SYNC_PROTOCOL_VERSION
 
       const transport = new SyncTransport(this.host, {
         baseUrl: this.options.baseUrl,
@@ -173,7 +175,7 @@ export class SyncEngine {
         const batches = chunk(queue, SYNC_PUSH_BATCH_SIZE)
         for (const batch of batches) {
           const changes = await this.buildPushChanges(batch)
-          const result = await transport.push(changes)
+          const result = await transport.push(changes, replayInventory)
           if (!result.ok) {
             errorKind = result.kind
             break
@@ -232,7 +234,7 @@ export class SyncEngine {
         return { ok: false, pushed, pulled: 0, conflicts, errorKind }
       }
 
-      let cursor = (await syncRepository.getState())?.lastPulledRevision ?? 0
+      let cursor = replayInventory ? 0 : state.lastPulledRevision
       for (;;) {
         const result = await transport.pull(cursor)
         if (!result.ok) {

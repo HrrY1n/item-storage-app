@@ -15,8 +15,8 @@
   // 确认账号仍为 Workers Free 后才能设为 true；Free 额度耗尽即停，不升级计费。
   "vars": { "AI_FREE_PLAN_CONFIRMED": "true" },
 
-  // 本地 wrangler deploy 也必须先构建，避免误上传旧 dist。
-  "build": { "command": "npm run build" },
+  // Cloudflare Builds 复用本次提交已完成的网页构建；本地 Wrangler 始终重新构建。
+  "build": { "command": "node scripts/build-worker-assets.mjs" },
 
   "previews": {
     // shortcut: 预览仅验收本地功能；需要云同步时，先绑定独立 D1 再移除此开关。
@@ -54,6 +54,7 @@
     {
       "binding": "SYNC_DB",
       "database_name": "item-sync",
+      "migrations_dir": "worker/migrations",
       "database_id": "d321784c-7ba0-4750-a468-73228a0bf51f"
     }
   ]

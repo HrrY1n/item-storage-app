@@ -166,6 +166,8 @@ export interface SyncState {
    * 0 = 从未同步过（也是「恢复备份后」重置的值）
    */
   lastPulledRevision: number
+  /** Missing on existing v2 installations, whose cursor only covered v2 fields. */
+  lastPulledProtocolVersion?: number
   /** 上次成功同步时间（ISO），仅用于 UI 展示 */
   lastSyncAt: string | null
   /** 上次失败的原因，仅用于 UI 展示；不阻塞任何本地操作 */

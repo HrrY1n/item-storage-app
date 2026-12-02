@@ -93,7 +93,7 @@ describe('请求头与错误分类', () => {
     const { host, received } = makeHost({ status: 200 })
     const transport = new SyncTransport(host, config)
     await transport.status()
-    expect(received[0]!.url).toContain('/api/sync/status')
+    expect(new URL(received[0]!.url).searchParams.get('protocolVersion')).toBe(String(SYNC_PROTOCOL_VERSION))
     expect(received[0]!.init.headers.Authorization).toBeTruthy()
   })
 

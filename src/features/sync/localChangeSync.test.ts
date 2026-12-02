@@ -136,7 +136,7 @@ function makeDevice(opts: { online?: boolean } = {}): SyncEngine {
     async fetch(url, init) {
       if (!state.online) return { status: 0, text: async () => '' }
       cloud.calls.push(`${init.method} ${url.split('?')[0]}`)
-      if (url.endsWith('/api/sync/status')) {
+      if (url.endsWith(`/api/sync/status?protocolVersion=${SYNC_PROTOCOL_VERSION}`)) {
         return {
           status: 200,
           text: async () => JSON.stringify({ protocolVersion: SYNC_PROTOCOL_VERSION, currentRevision: 0, recordCount: cloud.recordCount }),
