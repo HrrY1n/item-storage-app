@@ -249,7 +249,7 @@ describe('tombstone 保护落在最终 SQL（最终审查第 2 条）', () => {
 
 describe('SQL 与限制的静态核对', () => {
   it('UPSERT_SQL 带 tombstone 守卫子句', () => {
-    expect(UPSERT_SQL).toContain('WHERE sync_records.deleted_at IS NULL')
+    expect(UPSERT_SQL).toMatch(/WHERE\s+\(?sync_records\.deleted_at IS NULL/)
     expect(UPSERT_SQL).toContain('OR excluded.deleted_at IS NOT NULL')
     expect(UPSERT_SQL).toContain('OR ?8 = 1')
   })

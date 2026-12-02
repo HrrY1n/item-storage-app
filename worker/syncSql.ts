@@ -39,6 +39,7 @@
 export { MAX_PULL, MAX_PUSH, PRELOAD_CHUNK } from './limitsContract'
 
 import type { PushChange } from './syncLogic'
+import { LEGACY_ITEM_FIELDS } from '../src/domain/syncWire'
 
 /**
  * 推进全局 revision 计数器。
@@ -65,7 +66,8 @@ export const BUMP_REVISION_SQL =
  * stale upsert（拿着 preload 时的旧快照）**无法**把 tombstone 清掉——
  * 该不变量由真正执行写入的 SQL 保证，不依赖 preload 是否及时。
  */
-export const UPSERT_SQL = `
+function upsertSql(payload: string, guard = ''): string {
+  return `
 INSERT INTO sync_records
   (revision, entity, entity_id, payload, deleted_at, client_updated_at, device_id)
 VALUES (
@@ -74,14 +76,39 @@ VALUES (
 )
 ON CONFLICT(entity, entity_id) DO UPDATE SET
   revision = excluded.revision,
-  payload = excluded.payload,
+  payload = ${payload},
   deleted_at = excluded.deleted_at,
   client_updated_at = excluded.client_updated_at,
   device_id = excluded.device_id
-WHERE sync_records.deleted_at IS NULL
+WHERE (sync_records.deleted_at IS NULL
    OR excluded.deleted_at IS NOT NULL
-   OR ?8 = 1
+   OR ?8 = 1) ${guard}
 `.trim()
+}
+
+export const UPSERT_SQL = upsertSql('excluded.payload')
+
+// Read the row inside the same UPSERT that assigns its revision. A v3 edit
+// can commit between the preload and this statement. JSON text round-trips
+// booleans, arrays and explicit nulls with their original types.
+const legacyFieldsSql = LEGACY_ITEM_FIELDS.map(key => `'${key}'`).join(', ')
+const projectedRetirement = `COALESCE(
+  sync_records.payload ->> '$.disposalMethod' = 'retired'
+  AND excluded.payload ->> '$.status' = 'disposed'
+  AND excluded.payload ->> '$.disposalMethod' = 'other', 0)`
+export const COMPAT_ITEM_UPSERT_SQL = upsertSql(`(
+  SELECT json_group_object(field, json(encoded)) FROM (
+    SELECT key AS field, excluded.payload -> fullkey AS encoded
+    FROM json_each(excluded.payload)
+    WHERE NOT (key = 'disposalMethod' AND ${projectedRetirement})
+    UNION ALL
+    SELECT key AS field, sync_records.payload -> fullkey AS encoded
+    FROM json_each(sync_records.payload)
+    WHERE (key NOT IN (${legacyFieldsSql}) AND json_type(excluded.payload, fullkey) IS NULL)
+       OR (key = 'disposalMethod' AND ${projectedRetirement})
+  )
+)`, `AND (sync_records.payload ->> '$.recordKind' IS NULL
+       OR sync_records.payload ->> '$.recordKind' = excluded.payload ->> '$.recordKind')`)
 
 /** 读取当前 revision 末值（仅用于响应里的 currentRevision 提示，不参与分配） */
 export const CURRENT_REVISION_SQL = 'SELECT revision FROM sync_revision_seq WHERE id = 1'
