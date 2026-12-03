@@ -25,8 +25,8 @@ import type { BackupPayload, BackupSummary } from '../domain/backup'
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="animate-fade-rise mt-7 px-5">
-      <p className="mb-2.5 px-1 text-label text-ink-tertiary">{title}</p>
+    <section className="animate-fade-rise mt-6 px-4 sm:px-5">
+      <h2 className="mb-2 px-1 text-secondary font-medium text-ink-secondary">{title}</h2>
       <div className="divide-y divide-line-inner overflow-hidden rounded-surface border border-line bg-surface shadow-card">
         {children}
       </div>
@@ -37,9 +37,9 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 function RowLayout({ label, hint, trailing }: { label: string; hint?: string; trailing?: ReactNode }) {
   return (
     <>
-      <span className="flex-1">
+      <span className="min-w-0 flex-1">
         <span className="block text-body text-ink-primary">{label}</span>
-        {hint && <span className="mt-0.5 block text-caption text-ink-tertiary">{hint}</span>}
+        {hint && <span className="mt-0.5 block text-secondary text-ink-tertiary">{hint}</span>}
       </span>
       {trailing}
     </>
@@ -51,7 +51,7 @@ function RowLink({ to, label, hint }: { to: string; label: string; hint?: string
   return (
     <Link
       to={to}
-      className="flex min-h-[52px] w-full items-center gap-3 px-4 text-left transition-colors active:bg-surface-sunken"
+      className="flex min-h-[52px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors active:bg-surface-sunken focus-visible:outline-offset-[-3px]"
     >
       <RowLayout
         label={label}
@@ -79,7 +79,7 @@ function RowButton({
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className="flex min-h-[52px] w-full items-center gap-3 px-4 text-left transition-colors active:bg-surface-sunken disabled:opacity-50"
+      className="flex min-h-[52px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors active:bg-surface-sunken focus-visible:outline-offset-[-3px] disabled:opacity-50"
     >
       <RowLayout label={label} hint={hint} trailing={<Chevron />} />
     </button>

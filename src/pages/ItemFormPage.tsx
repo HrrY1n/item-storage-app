@@ -111,8 +111,12 @@ function ChipButton({
 
 function FieldTile({label, value, symbol, onClick}: {label: string; value: string; symbol: string; onClick?: () => void}) {
   return <button type="button" aria-label={'选择' + label} disabled={!onClick} onClick={onClick} className="form-field-button last:odd:col-span-2">
-    <span className="mb-2 flex justify-between"><span className="grid h-7 w-7 place-items-center rounded-full bg-accent-soft font-bold text-accent" aria-hidden>{symbol}</span>{onClick && <span className="text-ink-faint" aria-hidden>›</span>}</span>
-    <span className="block text-caption text-ink-tertiary">{label}</span><span className="block truncate text-item text-ink-primary">{value}</span>
+    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-control bg-accent-soft font-semibold text-accent" aria-hidden>{symbol}</span>
+    <span className="min-w-0 flex-1">
+      <span className="block text-caption text-ink-tertiary">{label}</span>
+      <span className="block truncate text-item text-ink-primary">{value}</span>
+    </span>
+    {onClick && <span className="text-ink-faint" aria-hidden>›</span>}
   </button>
 }
 
@@ -375,18 +379,18 @@ export default function ItemFormPage() {
         }
       />
 
-      <div className="flex flex-col gap-4 px-4 pt-8 sm:px-7">
+      <div className="flex flex-col gap-4 px-4 pt-4 sm:px-7">
         <ItemMediaEditor iconAssetId={iconAssetId} iconUrl={iconUrl} onCover={setIconAssetId}
           categories={categories} categoryId={categoryId} photoAssetIds={photoAssetIds} onPhotos={setPhotoAssetIds}
           assetUrls={assetUrls} onAsset={asset => setPendingAssets(previous => [...previous, asset])}
           onRecognize={() => setRecognitionOpen(true)} onBusyChange={setMediaBusy} onError={show}>
           <label htmlFor={nameFieldId} className="item-form-name-label">物品名称</label>
           <input id={nameFieldId} value={name} onChange={event => setName(event.target.value)} aria-label="物品名称"
-            placeholder="物品名称" autoComplete="off" className="item-form-name" />
+            placeholder="例如：无线耳机" autoComplete="off" className="item-form-name field-control" />
         </ItemMediaEditor>
         <textarea aria-label="物品描述" value={note} onChange={event => setNote(event.target.value)}
           placeholder="物品描述" rows={note.includes('\n') ? 3 : 1}
-          className="min-h-11 w-full resize-y rounded-control bg-surface px-4 py-3 text-base text-ink-primary placeholder:text-ink-tertiary"/>
+          className="field-control min-h-11 w-full resize-none rounded-control bg-surface px-4 py-3 text-body text-ink-primary placeholder:text-ink-tertiary sm:resize-y"/>
         <div className="grid grid-cols-2 gap-3">
           <FieldTile label="分类" value={categoryLabel} symbol="⌂" onClick={() => setCategoryOpen(true)}/>
           <FieldTile label="状态" value={chosenStatusLabel} symbol="✓" onClick={() => setStatusOpen(true)}/>
@@ -395,24 +399,28 @@ export default function ItemFormPage() {
         <section className="rounded-card bg-surface px-4 pb-2">
           <FormRow>
             <button type="button" aria-expanded={tagEntryOpen} onClick={() => setTagEntryOpen(!tagEntryOpen)}
-              className="flex min-h-10 w-full items-center justify-between text-label text-ink-tertiary">标签 <span className="text-lg text-accent" aria-hidden>{tagEntryOpen ? '−' : '⊕'}</span></button>
+              className="flex min-h-11 w-full items-center justify-between gap-2 rounded-control text-left">
+              <span><span className="block text-secondary text-ink-primary">标签</span>
+                {!tagEntryOpen && !tagIds.length && <span className="block text-caption text-ink-tertiary">请选择标签</span>}
+              </span>
+              <span className="text-lg text-accent" aria-hidden>{tagEntryOpen ? '−' : '⊕'}</span>
+            </button>
             <div className="flex flex-wrap gap-2">
               {tags.filter(tag => tagEntryOpen || tagIds.includes(tag.id)).map(tag =>
                 <TagChip key={tag.id} name={tag.name} selected={tagIds.includes(tag.id)} onClick={() => toggleTag(tag.id)}/>)}
             </div>
-            {!tagEntryOpen && !tagIds.length && <button type="button" onClick={() => setTagEntryOpen(true)} className="min-h-10 text-secondary text-ink-tertiary">请选择标签</button>}
             {tagEntryOpen && <div className="mt-3 flex gap-2">
               <input
                 value={newTagName}
                 onChange={(e) => setNewTagName(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                     e.preventDefault()
                     void handleAddTag()
                   }
                 }}
                 placeholder="新建标签，如：白色"
-                className={`${bareInputClass} h-11 min-w-0 flex-1 rounded-control bg-surface-sunken px-4 text-body`}
+                className="field-control h-11 min-w-0 flex-1 rounded-control bg-surface-sunken px-4 text-body placeholder:text-ink-faint"
               />
               <button
                 type="button"
@@ -420,7 +428,7 @@ export default function ItemFormPage() {
                 disabled={!newTagName.trim()}
                 className={`h-11 shrink-0 rounded-control px-4 text-secondary transition-colors ${
                   newTagName.trim()
-                    ? 'bg-ink-solid font-medium text-ink-inverse active:opacity-70'
+                    ? 'bg-accent-soft font-medium text-accent active:opacity-70'
                     : 'bg-surface-sunken text-ink-faint'
                 }`}
               >
@@ -472,7 +480,7 @@ export default function ItemFormPage() {
 
             <FormRow>
               <RowLabel label="附加花费" hint="配件 / 维修 / 升级" />
-              <div className="flex h-11 items-center gap-2 rounded-control bg-surface-sunken px-3">
+              <div className="field-shell flex h-11 items-center gap-2 rounded-control bg-surface-sunken px-3">
                 <span className="text-body text-ink-tertiary">{CURRENCY_SYMBOLS[currency]}</span>
                 <input aria-label="附加花费" value={additionalCostText} onChange={event => handleAmountChange(event.target.value, setAdditionalCostText)}
                   placeholder="0.00" inputMode="decimal" className={`num min-w-0 flex-1 ${bareInputClass}`} />

@@ -101,7 +101,7 @@ function IconTile({ item, iconUrl }: { item: Item; iconUrl: string }) {
     <Link to={`/items/${item.id}`} state={{ itemBackground: location }} data-layout-id={item.id}
       aria-label={`查看${item.name}详情`} className="collection-icon-tile">
       <ObjectPlate src={iconUrl} alt="" loading="lazy" className="aspect-square w-full rounded-control" />
-      <span className="mt-1 line-clamp-2 text-center text-[10px] font-medium leading-tight text-ink-primary">{item.name}</span>
+      <span className="mt-1 line-clamp-2 text-center text-caption font-medium text-ink-primary">{item.name}</span>
     </Link>
   )
 }
@@ -360,7 +360,7 @@ export default function ItemsListPage() {
               <span className="num text-ink-primary">{counts[status]}</span> 件{words.unit}
             </p>
           </div>
-          <div className="w-[178px] shrink-0 sm:w-[260px]">
+          <div className="collection-status w-[178px] shrink-0 sm:w-[260px]">
             <SegmentedControl
               ariaLabel="物品状态"
               value={status}

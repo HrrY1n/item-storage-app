@@ -42,7 +42,7 @@ const navigate = async path => {
 const button = (text, scope = 'document') => ev(`(() => {
   const buttons = [...${scope}.querySelectorAll('button')];
   const target = ${JSON.stringify(text.replace(/\s+/g, ''))};
-  const b = buttons.find(b => b.textContent.trim().replaceAll(' ', '') === target)
+  const b = buttons.find(b => b.textContent.trim().replaceAll(' ', '') === target || b.ariaLabel === target)
     ?? buttons.find(b => b.textContent.trim().replaceAll(' ', '').startsWith(target));
   if (!b) throw Error('Missing button: ' + ${JSON.stringify(text)});
   b.click();
@@ -76,9 +76,13 @@ const scrollToWarranty = async () => {
   await ev(`document.querySelector('[data-warranty-input]').scrollIntoView({ block: 'center' })`)
 }
 const save = async () => {
+  const name = await ev(`document.querySelector('input[aria-label="物品名称"]').value`)
   await button('保存', `document.querySelector('header')`)
-  await poll(`location.pathname.startsWith('/items/') && location.pathname.split('/').length===3 && !location.pathname.endsWith('/new')`)
-  return ev(`location.pathname.split('/').pop()`)
+  await poll(`location.pathname === '/items' || /^\\/items\\/[^/]+$/.test(location.pathname) && !location.pathname.endsWith('/new')`)
+  const item = (await records()).find(record => record.name === name)
+  assert.ok(item, '保存后应能在本机数据库找到这件物品')
+  if (await ev(`location.pathname === '/items'`)) await navigate(`/items/${item.id}`)
+  return item.id
 }
 const nameSelector = 'input[aria-label="物品名称"]'
 const runName = `保修验收-${Date.now()}`
@@ -111,7 +115,7 @@ try {
   check('自定义整月支持闰年二月末', await dateValue('保修到期日') === '2024-02-29')
 
   await ev(`document.querySelector('[data-date-field="购买日期"]').click()`)
-  check('打开日期弹层聚焦取消按钮，不主动弹键盘', await ev(`document.activeElement?.textContent === '取消'`))
+  check('打开日期弹层聚焦标题，不主动弹键盘', await ev(`document.activeElement?.matches('[data-date-picker] h2')`))
   await setDateDraft(session, '2025-02-14')
   check('调整完整年月日后弹层仍打开，表单值与到期日均未提交', await ev(`!!document.querySelector('[data-date-picker]')`) && await dateValue('购买日期') === '2024-01-31' && await dateValue('保修到期日') === '2024-02-29')
   await shot('02-date-confirm-light')
@@ -169,7 +173,9 @@ try {
   await button('放弃修改')
 
   await navigate('/items/new')
+  await ev(`document.querySelector('button[aria-label="选择状态"]').click()`)
   await button('心愿')
+  await poll(`!document.querySelector('dialog[aria-label="物品状态"]')`)
   await setInput(nameSelector, runName + '-心愿')
   await ev(`document.querySelector('button[aria-label="选择分类"]').click()`)
   await button('生活与护理')

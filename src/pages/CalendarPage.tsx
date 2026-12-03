@@ -86,7 +86,7 @@ export default function CalendarPage() {
     <ModalSheet open={draft !== null} label="创建事件" variant="picker" size="content" onClose={() => { if (!busy) setDraft(null) }}>
       {draft && <form className="grid gap-4 p-5" onSubmit={e => { e.preventDefault(); void save() }}>
         <h2 className="text-section">创建事件</h2>
-        <input data-modal-autofocus className="min-h-12 rounded-control bg-surface-sunken px-3" placeholder="事件名称" aria-label="事件名称" value={draft.name} maxLength={160} onChange={e => setDraft({...draft,name:e.target.value})}/>
+        <input data-modal-autofocus className="field-control min-h-12 rounded-control bg-surface-sunken px-3 text-body" placeholder="事件名称" aria-label="事件名称" value={draft.name} maxLength={160} onChange={e => setDraft({...draft,name:e.target.value})}/>
         <DateField label="事件日期" value={draft.day} onChange={value => setDraft({...draft,day:value})}/>
         <button disabled={busy || !draft.name.trim() || !draft.day} className="h-12 rounded-control bg-accent text-ink-inverse disabled:opacity-40">保存事件</button>
       </form>}

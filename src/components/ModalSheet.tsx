@@ -79,20 +79,19 @@ export default function ModalSheet({ open, ready = true, label, onClose, onExite
     const sheet = sheetRef.current, panel = panelRef.current
     if (!visible || !sheet || !panel) return
     // surfaceActiveRef 在组件体逐渲染镜像；surfaceEl 事件期读取，避免 revealed 翻转后读到过期拖拽面。
-    const surfaceEl = () => (surfaceActiveRef.current && surfaceRef?.current) || panelRef.current!
+    const surfaceEl = () => (surfaceActiveRef.current && surfaceRef?.current) || panel
     let gesture: { id: number; kind: 'touch' | 'pointer'; start: SheetPoint; base: number; distance: number; dragging: boolean; samples: SheetPoint[] } | undefined
     let releaseFrame = 0
     const topmost = () => {
       const dialogs = document.querySelectorAll('dialog[open]')
       return openRef.current && panel.closest('dialog') === dialogs[dialogs.length - 1]
     }
-    const reset = () => {
-      const surface = surfaceEl()
-      const onLayer = surface !== panelRef.current
+    const reset = (surface = surfaceEl()) => {
+      const onLayer = surface !== panel
       cancelAnimationFrame(releaseFrame)
       releaseFrame = 0
       if (onLayer) {
-        if (openRef.current && surface.style.getPropertyValue('--sheet-drag-y')) surface.dataset.rebounding = 'true'
+        if (openRef.current && surface.dataset.state !== 'closing' && surface.style.getPropertyValue('--sheet-drag-y')) surface.dataset.rebounding = 'true'
         else delete surface.dataset.rebounding
       } else if (openRef.current && sheet.style.getPropertyValue('--sheet-drag-y')) {
         sheet.dataset.rebounding = 'true'
@@ -109,7 +108,7 @@ export default function ModalSheet({ open, ready = true, label, onClose, onExite
       }
     }
     const start = (target: EventTarget | null, point: SheetPoint, id: number, kind: 'touch' | 'pointer') => {
-      if (!topmost() || !(target instanceof Element) || target.closest('button,a,input,textarea,select,[contenteditable="true"],[role="slider"]')) return
+      if (releaseFrame || !topmost() || !(target instanceof Element) || target.closest('button,a,input,textarea,select,[contenteditable="true"],[role="slider"]')) return
       const header = target.closest('header,[data-sheet-grip]')
       if (kind === 'pointer' && !header) return
       if (!header) {
@@ -133,7 +132,7 @@ export default function ModalSheet({ open, ready = true, label, onClose, onExite
         gesture.base = Math.max(0, new DOMMatrixReadOnly(getComputedStyle(surfaceEl()).transform).m42)
         delete sheet.dataset.rebounding
         const surface = surfaceEl()
-        if (surface !== panelRef.current) delete surface.dataset.rebounding
+        if (surface !== panel) delete surface.dataset.rebounding
         gesture.dragging = true
       }
       if (event.cancelable) event.preventDefault()
@@ -142,7 +141,7 @@ export default function ModalSheet({ open, ready = true, label, onClose, onExite
       gesture.distance = Math.max(0, gesture.base + point.y - gesture.start.y)
       sheet.dataset.dragging = 'true'
       const surface = surfaceEl()
-      if (surface === panelRef.current) {
+      if (surface === panel) {
         sheet.style.setProperty('--sheet-drag-y', `${gesture.distance}px`)
         sheet.style.setProperty('--sheet-drag-progress', String(Math.min(1, gesture.distance / panel.clientHeight)))
       } else {
@@ -153,15 +152,25 @@ export default function ModalSheet({ open, ready = true, label, onClose, onExite
     }
     const finish = (point?: SheetPoint) => {
       const current = gesture
-      const sample = current?.samples[0]
+      if (!current) return
+      const sample = current.samples[0]
       const velocity = point && sample ? (point.y - sample.y) / Math.max(1, point.time - sample.time) : 0
-      const dismiss = !!(point && current?.dragging && topmost() && shouldDismissSheet(current.distance, panel.clientHeight, velocity))
+      const dismiss = !!(point && current.dragging && topmost() && shouldDismissSheet(current.distance, panel.clientHeight, velocity))
       if (dismiss) {
+        const surface = surfaceEl()
         gesture = undefined
         delete sheet.dataset.dragging
         closeRef.current()
-        // 先让关闭/确认状态提交，再清理拖动终值，避免退出前归零。
-        releaseFrame = requestAnimationFrame(() => { releaseFrame = 0; reset() })
+        // 等路由或草稿确认实际提交，再释放位移。路由更新可能晚于下一帧。
+        const deadline = performance.now() + 250
+        const settleRelease = (time: number) => {
+          if (!openRef.current || surface.dataset.state === 'closing' || !topmost() || time >= deadline) {
+            reset(surface)
+          } else {
+            releaseFrame = requestAnimationFrame(settleRelease)
+          }
+        }
+        releaseFrame = requestAnimationFrame(settleRelease)
       } else reset()
     }
     const touchStart = (event: TouchEvent) => {
@@ -241,7 +250,7 @@ export default function ModalSheet({ open, ready = true, label, onClose, onExite
 
   return <ModalLayer open={open || present} label={label} onClose={requestClose}>
     <div ref={sheetRef} className="modal-sheet" data-sheet={variant} data-size={size ?? (variant === 'picker' ? 'tall' : undefined)} data-ready={ready} data-state={open ? ready ? 'open' : 'pending' : 'closing'}>
-      <div className="modal-sheet-backdrop bg-overlay backdrop-blur-[2px]" onClick={requestClose} />
+      <div className="modal-sheet-backdrop" onClick={requestClose} />
       <section ref={panelRef} className="modal-sheet-panel" inert={!open || !ready} onTransitionEnd={event => {
         if (event.target === event.currentTarget && event.propertyName === 'transform') {
           if (sheetRef.current) delete sheetRef.current.dataset.rebounding

@@ -89,13 +89,13 @@ export default function ItemMediaEditor({ iconAssetId, onCover, iconUrl, categor
     }
   }
   return <div className="item-media-editor">
-    <section className="form-identity">
+    <section className="form-identity hero-surface">
       <button type="button" ref={coverTrigger} disabled={busy} onClick={() => setExpanded(!expanded)} className="form-cover" aria-label="更换物品图标" aria-expanded={expanded} aria-controls={chooserId}>
         <img src={iconUrl} alt="" className="h-full w-full object-contain" draggable={false} />
         <span className="sr-only">{presetIconOfAssetId(iconAssetId)?.label ?? '自定义图片'}，点击本行更换图标</span>
         <span className="form-cover-edit" aria-hidden>✎</span>
       </button>
-      {children}
+      <div className="form-identity-fields">{children}</div>
       {variant === 'detail' && <div className="mt-2 flex gap-2">
         <button type="button" className="detail-cover-action" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? '⌃ 收起' : '⌄ 图标'}</button>
         <button type="button" className="detail-cover-action" disabled={busy} onClick={() => void pick('sticker')}>✂ 贴纸</button>

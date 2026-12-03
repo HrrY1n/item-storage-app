@@ -23,7 +23,7 @@ export default function WarrantyInput({ purchaseDate, value, onChange }: {
       <label htmlFor={monthsId} className="shrink-0 text-caption text-ink-secondary">保修月数</label>
       <input id={monthsId} inputMode="numeric" value={value.months} placeholder="例如 18" maxLength={4}
         onChange={event => { if (/^\d*$/.test(event.target.value)) onChange({ kind: 'custom', months: event.target.value }) }}
-        className="num h-11 min-w-0 flex-1 rounded-control border border-line bg-surface-sunken px-3 text-[16px] text-ink-primary" />
+        className="field-control num h-11 min-w-0 flex-1 rounded-control bg-surface-sunken px-3 text-[16px] text-ink-primary" />
       <span className="text-caption text-ink-tertiary">个月</span>
     </div>}
     <div className="mb-2 mt-4 flex items-center justify-between text-caption text-ink-tertiary">

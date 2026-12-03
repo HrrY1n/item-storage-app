@@ -21,6 +21,8 @@ describe('Phase 2H token 对称性', () => {
     '--color-surface',
     '--color-surface-raised',
     '--color-surface-sunken',
+    '--color-sheet',
+    '--color-focus-ring',
     '--color-info',
     '--color-info-soft',
     '--color-hero',

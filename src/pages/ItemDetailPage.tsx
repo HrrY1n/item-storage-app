@@ -34,10 +34,9 @@ import ConvertToOwnedSheet, { type PurchaseInput } from '../components/ConvertTo
 import { useToast } from '../components/Toast'
 
 function Spec({ label, children }: { label: string; children: ReactNode }) {
-  return <div className="flex items-baseline justify-between gap-3 py-1.5">
-    <span className="shrink-0 text-caption text-ink-tertiary">{label}</span>
-    <span aria-hidden className="min-w-2 flex-1 border-b border-dashed border-line" />
-    <span className="num min-w-0 break-words text-right text-secondary text-ink-primary">{children}</span>
+  return <div className="flex items-baseline justify-between gap-3 py-2 [&+&]:border-t [&+&]:border-line-inner">
+    <span className="text-secondary text-ink-secondary">{label}</span>
+    <span className="num min-w-0 break-words text-right text-body text-ink-primary">{children}</span>
   </div>
 }
 
@@ -97,13 +96,15 @@ function ItemRecord({ item, categories, tags, tagIds, assetMap, panel, active, e
   const [layout, setLayout] = useState(loadDetailLayout)
   const [sheet, setSheet] = useState<Sheet>(null)
   const recordNode = useRef<HTMLDivElement>(null)
+  const detailTitle = useRef<HTMLHeadingElement>(null)
   const menuButton = useRef<HTMLButtonElement>(null)
   const previousMode = useRef(editing)
   useEffect(() => {
     if (editing === previousMode.current) return
     previousMode.current = editing
-    const headerAction = recordNode.current?.querySelector<HTMLButtonElement>(editing ? 'button[aria-label="保存"]' : 'button[aria-label="更多操作"]')
-    headerAction?.focus({ preventScroll: true })
+    const stickyTitle = recordNode.current?.querySelector<HTMLHeadingElement>('header h1[aria-hidden="false"]')
+    const title = stickyTitle ?? detailTitle.current
+    title?.focus({ preventScroll: true })
   }, [editing])
   const pendingSection = useRef<DetailSection | null>(null)
   const [selectedPhoto, setSelectedPhoto] = useState('')
@@ -259,12 +260,19 @@ function ItemRecord({ item, categories, tags, tagIds, assetMap, panel, active, e
   }
 
   return <div ref={recordNode} data-item-detail data-editing={editing}>
-    <PageHeader title="物品详情" onBack={onClose} floating collapsed={collapsed}
-      right={<>{editing && <button aria-label="取消编辑" className="grid h-11 w-10 place-content-center text-[24px]" onClick={onRead}>×</button>}{editing && <button aria-label="保存" disabled={busy || mediaBusy} className="grid h-11 w-11 place-content-center text-accent disabled:opacity-40" onClick={save}>
-        <span className="sr-only">保存</span><svg aria-hidden width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 4 4L19 6" /></svg>
-      </button>}<button ref={menuButton} aria-label="更多操作" aria-haspopup="dialog" className="grid h-11 min-w-10 place-content-center text-section tracking-widest" onClick={() => setSheet('menu')}><svg aria-hidden width="21" height="21" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="1.7"/><path d="M7.5 12h.1m4.3 0h.1m4.3 0h.1" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round"/></svg></button></>} />
+    <PageHeader title={editing ? '编辑物品' : '物品详情'} onBack={editing ? onRead : onClose}
+      backLabel={editing ? '取消' : undefined} backAriaLabel={editing ? '取消编辑' : undefined} floating collapsed={editing || collapsed}
+      right={<>
+        {editing && <button type="button" aria-label="保存" disabled={busy || mediaBusy}
+          className="min-h-11 rounded-pill px-3.5 text-body font-semibold text-accent active:bg-accent-soft disabled:opacity-40"
+          onClick={save}>保存</button>}
+        <button type="button" ref={menuButton} aria-label="更多操作" aria-haspopup="dialog"
+          className="grid h-11 w-11 place-content-center rounded-pill active:bg-surface-sunken" onClick={() => setSheet('menu')}>
+          <svg aria-hidden width="21" height="21" viewBox="0 0 24 24" fill="none"><path d="M6.5 12h.1m5.4 0h.1m5.4 0h.1" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round"/></svg>
+        </button>
+      </>} />
     <div className={(panel ? '' : 'animate-fade-rise ')+'px-4 pb-[calc(24px+env(safe-area-inset-bottom))] pt-3 sm:px-7'}>
-      <div ref={sentinelRef}><h1 className="text-[32px] font-bold leading-tight">物品详情{editing && <span className="sr-only"> · 编辑物品</span>}</h1></div>
+      {!editing && <div ref={sentinelRef}><h1 ref={detailTitle} tabIndex={-1} className="text-page-title outline-none">物品详情</h1></div>}
       <div className="detail-layout">
         <div className="detail-identity">
           {draft ? <ItemMediaEditor variant="detail" footer={heroMetrics} categories={categories} categoryId={draft.categoryId} iconAssetId={draft.iconAssetId}
@@ -272,11 +280,11 @@ function ItemRecord({ item, categories, tags, tagIds, assetMap, panel, active, e
             assetUrls={new Map([...assetMap, ...draftUrls])} photoAssetIds={draft.photoAssetIds}
             onCover={iconAssetId => patch({ iconAssetId })} onPhotos={photoAssetIds => patch({ photoAssetIds })}
             onAsset={asset => setPendingAssets(current => [...current, asset])} onRecognize={() => setSheet('ai')} onBusyChange={setMediaBusy} onError={show}>
-            <label className="detail-name-edit"><span className="sr-only">物品名称</span><input className="item-form-name" aria-label="物品名称" placeholder="物品名称" value={draft.name} onChange={e => patch({ name: e.target.value })} /></label>
+            <label><span className="sr-only">物品名称</span><input className="field-control item-form-name detail-name-edit" aria-label="物品名称" placeholder="物品名称" value={draft.name} onChange={e => patch({ name: e.target.value })} /></label>
           </ItemMediaEditor> : <section className="hero-surface overflow-hidden rounded-sheet border border-hero-line">
             <div className="px-5 pb-4 pt-3">
               <ObjectPlate src={icon} alt={item.name} bare className="mx-auto mb-5 aspect-square w-[44%] max-w-[140px] lg:max-w-[225px]" />
-              <h2 className="break-words text-[27px] font-semibold leading-tight">{item.name}</h2>
+              <h2 className="break-words text-item-title">{item.name}</h2>
               <div className="mt-2 flex flex-wrap items-center gap-1.5"><StatusChip status={statusOf(item)} />
                 {quantity > 1 && <span className="num rounded-pill bg-surface-sunken px-2 py-1 text-caption">×{quantity}</span>}
                 {categoryName && <Link to={'/categories/'+item.categoryId} className="rounded-pill bg-surface-sunken px-2 py-1 text-caption">{categoryName} ›</Link>}
@@ -295,7 +303,7 @@ function ItemRecord({ item, categories, tags, tagIds, assetMap, panel, active, e
             <section key={id} data-record-section={id} className="mt-4 rounded-surface border border-line bg-surface px-4 pb-4 pt-3 shadow-card">
               <h2 className="mb-3 flex items-center gap-2 text-section text-ink-primary">
                 <span aria-hidden className="record-section-icon">{{ purchase:'▤', usage:'#', warranty:'♢', expenses:'▱', photos:'▧', disposal:'↗', tags:'#', note:'≡', timeline:'◷' }[id]}</span>{detailSections[id]}</h2>
-              {id === 'purchase' && !editing ? <div className="rounded-control bg-surface-sunken px-3 py-2"><p className="mb-1 border-b border-dashed border-line-strong pb-2 text-caption text-ink-tertiary">价格明细</p>{sections[id]}</div> : sections[id]}
+              {sections[id]}
             </section>)}
           {!editing && <section aria-label="物品操作" className="mt-5 grid grid-cols-2 gap-2">
             {isOwned(item) && <button className={bottomAction+' record-sell'} onClick={() => setSheet('disposal')}>变卖物品</button>}

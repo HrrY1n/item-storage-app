@@ -85,14 +85,11 @@ export default function ConvertToOwnedSheet({
   }
 
   const fieldShell =
-    'field-shell flex h-11 items-center gap-2 rounded-control border border-line bg-surface px-3 transition-colors focus-within:border-line-strong'
+    'field-shell flex h-11 items-center gap-2 rounded-control bg-surface px-3 transition-colors'
 
   return <ModalLayer open label="转为持有" onClose={onClose}>
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6">
-      <div
-        className="animate-[pop-in_200ms_cubic-bezier(0.22,1,0.36,1)_both] absolute inset-0 bg-overlay backdrop-blur-[2px]"
-        onClick={onClose}
-      />
+      <div className="dialog-scrim" onClick={onClose} />
       <div className="animate-sheet-up relative max-h-[90dvh] w-full max-w-[420px] overflow-y-auto rounded-t-sheet border border-line bg-surface-raised p-5 pb-[calc(24px+env(safe-area-inset-bottom))] shadow-sheet sm:animate-pop-in sm:rounded-sheet sm:pb-5">
         <div className="mx-auto mb-4 h-1 w-9 rounded-pill bg-line-strong sm:hidden" />
 

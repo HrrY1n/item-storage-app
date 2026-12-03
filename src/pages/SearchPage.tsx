@@ -99,6 +99,7 @@ export default function SearchPage() {
           onSubmit={(e) => {
             e.preventDefault()
             rememberQuery(input)
+            e.currentTarget.querySelector<HTMLInputElement>('input[type="search"]')?.blur()
           }}
         >
           <SearchField autoFocus value={input} placeholder="搜索物品、标签或分类……" onChange={value => {

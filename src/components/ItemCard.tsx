@@ -98,10 +98,10 @@ function MetricCell({
   stacked: boolean
 }) {
   return (
-    <div className={`flex min-w-0 ${stacked ? 'items-baseline justify-between gap-2' : 'flex-col-reverse items-center gap-1'}`}>
-      <p className={`${stacked ? 'text-[11px]' : 'text-[10px]'} leading-tight text-ink-tertiary`}>{label}</p>
+    <div className={`flex min-w-0 ${stacked ? 'items-baseline justify-between gap-2' : 'flex-col gap-0.5 text-center'}`}>
+      <p className={`text-caption text-ink-tertiary ${stacked ? '' : 'order-2'}`}>{label}</p>
       <p
-        className={`num min-w-0 break-words ${stacked ? 'text-right' : 'text-center font-semibold'} tabular-nums ${metricValueClass(value, stacked ? 1 : 3)} ${
+        className={`num min-w-0 break-words ${stacked ? 'text-right' : 'order-1 font-semibold'} tabular-nums ${metricValueClass(value, stacked ? 1 : 3)} ${
           money && stacked ? 'text-money' : 'text-ink-primary'
         }`}
       >
@@ -114,12 +114,12 @@ function MetricCell({
 /**
  * 窄卡片逐行排指标，保留完整标签和金额。
  */
-export function MetricRow({ cells }: { cells: PresentationMetric[] }) {
+export function MetricRow({ cells, compact = false }: { cells: PresentationMetric[]; compact?: boolean }) {
   if (cells.length === 0) return null
-  const stacked = cells.some(cell => cell.value.length > 7)
+  const stacked = compact || cells.some(cell => cell.value.length > 7)
   return (
     <div
-      className={stacked ? 'space-y-1.5' : 'grid gap-1'} style={stacked ? undefined : { gridTemplateColumns: `repeat(${cells.length}, minmax(0, 1fr))` }}
+      className={`item-metrics ${stacked ? 'space-y-1.5' : 'grid'}`} style={stacked ? undefined : { gridTemplateColumns: `repeat(${cells.length}, minmax(0, 1fr))` }}
     >
       {cells.map((c) => (
         <MetricCell
@@ -236,16 +236,16 @@ export default function ItemCard({
           {statusOf(item) !== 'disposed' && !summary && (
             <span className="absolute left-3.5 top-3.5"><StatusChip status={statusOf(item)} size="sm" /></span>
           )}
-          {!summary && (
-            <span className="absolute bottom-1.5 left-3.5 rounded-pill bg-chrome px-1.5 py-0.5 text-[10px] font-semibold leading-tight text-ink-primary" aria-label={`数量 ${item.quantity ?? 1}`}>×{item.quantity ?? 1}</span>
+          {!summary && (item.quantity ?? 1) > 1 && (
+            <span className="absolute bottom-1.5 left-3.5 rounded-pill bg-chrome px-1.5 py-0.5 text-caption font-semibold text-ink-primary" aria-label={`数量 ${item.quantity}`}>×{item.quantity}</span>
           )}
           {/* 图片结果 overlay：仅出售。物品图标保持 opacity 1，不灰化 / 不加叉。 */}
           {p.overlay !== null && <DisposalOverlay text={p.overlay} />}
         </div>
         <div className={`flex flex-1 flex-col ${compact ? 'px-2 pb-2 pt-2' : 'px-3 pb-3 pt-2.5 sm:px-3.5'}`}>
           {/* 名称允许两行：档案册里"物品叫什么"比整齐的单行截断更重要 */}
-          <p className={`line-clamp-2 font-semibold text-ink-primary ${compact ? 'text-[13px] leading-tight' : 'text-item'}`}>{name}</p>
-          <p className="mt-1.5 max-w-full truncate self-start rounded-pill bg-surface-sunken px-2 py-0.5 text-[11px] text-ink-tertiary">{p.subtitle}</p>
+          <p className={`line-clamp-2 font-semibold text-ink-primary ${compact ? 'text-secondary' : 'text-item'}`}>{name}</p>
+          <p className="mt-1.5 max-w-full truncate self-start text-caption text-ink-tertiary">{p.subtitle}</p>
           {!compact && tagNames.length > 0 && (
             <div className="mt-1.5 flex flex-wrap gap-1">
               {tagNames.slice(0, 2).map((t) => (
@@ -257,7 +257,7 @@ export default function ItemCard({
             <div id={detailsId} className="item-card-details" data-expanded={expanded} aria-hidden={!expanded}>
               <div className="min-h-0 overflow-hidden">
                 <div className="pt-3.5">
-                  {cells.length > 0 && <MetricRow cells={cells} />}
+                  {cells.length > 0 && <MetricRow cells={cells} compact={compact} />}
                   {p.finance !== null && <FinanceLine grossText={p.grossText} finance={p.finance} />}
                 </div>
               </div>

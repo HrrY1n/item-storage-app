@@ -36,3 +36,7 @@
   }
   .collection-grid[data-density='icons'] { margin-inline: -6px; }
 }
+@media (max-width: 359px) {
+  .collection-header { align-items: stretch; flex-direction: column; gap: 8px; }
+  .collection-status { width: 100%; }
+}

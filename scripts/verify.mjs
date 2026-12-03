@@ -192,7 +192,7 @@ async function run() {
   await s.shot('03-home-after-create')
 
   /* ---- 4. 编辑：加 #白色 + 备注 ---- */
-  await s.nav(`${itemUrl}/edit`, '物品详情')
+  await s.nav(`${itemUrl}/edit`, '编辑物品')
   await sleep(500)
   await s.focusByPlaceholder('新建标签')
   await s.type('白色')

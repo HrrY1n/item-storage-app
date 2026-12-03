@@ -27,6 +27,7 @@
   --color-surface: #ffffff;
   --color-surface-raised: #ffffff;
   --color-surface-sunken: #eeedf4;
+  --color-sheet: #f5f3fa;
   --color-plate: #f6eef9;
   /* 物品展台的"打光"：同一套配方，不是每张卡片随机渐变 */
   --plate-sheen: rgba(255, 255, 255, 0.85);
@@ -36,8 +37,8 @@
 
   --color-ink-primary: #171717;
   --color-ink-secondary: #525252;
-  --color-ink-tertiary: #737373;
-  --color-ink-faint: #8c8c8c;
+  --color-ink-tertiary: #656471;
+  --color-ink-faint: #6b6a77;
   --color-ink-inverse: #ffffff;
   --color-ink-solid: #171717;
 
@@ -80,7 +81,7 @@
   --hero-glow: rgba(173, 112, 224, 0.12);
 
   --color-overlay: rgba(23, 23, 23, 0.26);
-  --color-focus-ring: rgba(23, 23, 23, 0.55);
+  --color-focus-ring: var(--color-accent);
   --color-selection: rgba(0, 103, 217, 0.16);
   --color-ambient: rgba(23, 23, 23, 0.035);
 
@@ -110,9 +111,10 @@
   /* Phase 2H：深色三级各自抬升一档（canvas → surface → raised/sunken），
      目标是一眼分辨 页面 / 卡片 / 内部控件 / 悬浮 Chrome，杜绝"糊成一团"。 */
   --color-canvas: #101013;
-  --color-surface: #1c1c21;
-  --color-surface-raised: #26262c;
-  --color-surface-sunken: #2a2a31;
+  --color-surface: #202027;
+  --color-surface-raised: #282831;
+  --color-surface-sunken: #2d2d37;
+  --color-sheet: #181820;
   --color-plate: #26262c;
   --plate-sheen: rgba(255, 255, 255, 0.055);
   --plate-top: #303039;
@@ -120,9 +122,9 @@
   --plate-glow: rgba(142, 116, 222, 0.14);
 
   --color-ink-primary: #f4f4f2;
-  --color-ink-secondary: #b8b8b5;
-  --color-ink-tertiary: #8f8f8c;
-  --color-ink-faint: #83837f;
+  --color-ink-secondary: #c2c1cc;
+  --color-ink-tertiary: #a7a6b4;
+  --color-ink-faint: #9998a7;
   --color-ink-inverse: #0e0e10;
   --color-ink-solid: #f4f4f2;
 
@@ -160,8 +162,8 @@
   --color-hero-line: rgba(255, 255, 255, 0.08);
   --hero-glow: rgba(157, 124, 231, 0.14);
 
-  --color-overlay: rgba(0, 0, 0, 0.62);
-  --color-focus-ring: rgba(244, 244, 242, 0.6);
+  --color-overlay: rgba(4, 3, 12, 0.48);
+  --color-focus-ring: var(--color-accent);
   --color-selection: rgba(117, 181, 255, 0.28);
   --color-ambient: rgba(0, 0, 0, 0.4);
 
@@ -214,10 +216,13 @@
   color: var(--color-ink-primary);
 }
 .modal-layer::backdrop { background: transparent; }
+.modal-layer:focus { outline: none; }
+.dialog-scrim,
+.modal-sheet-backdrop { position: absolute; inset: 0; background: var(--color-overlay); }
 /* 面板内部负责滚动；聚焦不能把屏幕外的入场面板拉进视口。 */
 .modal-layer:has(> .modal-sheet) { overflow: clip; }
 .modal-sheet { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; }
-.modal-sheet-backdrop { position: absolute; inset: 0; opacity: calc(1 - var(--sheet-drag-progress, 0)); }
+.modal-sheet-backdrop { opacity: calc(1 - var(--sheet-drag-progress, 0)); }
 .modal-sheet-panel {
   position: relative;
   width: 100%;
@@ -229,9 +234,9 @@
   /* 上滑交给合成器推进：入场瞬间数据渲染占用主线程时，位移不被同步阻塞。 */
   will-change: transform;
   border: 1px solid var(--color-line);
-  border-radius: 38px 38px 0 0;
+  border-radius: 30px 30px 0 0;
   padding-bottom: calc(24px + env(safe-area-inset-bottom));
-  background: var(--color-canvas);
+  background: var(--color-sheet);
   box-shadow: var(--shadow-sheet);
   transform: translateY(var(--sheet-drag-y, 0px));
 }
@@ -249,7 +254,7 @@
   z-index: 5;
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: var(--color-canvas);
+  background: var(--color-sheet);
   transform: translateY(var(--sheet-drag-y, 0px));
   will-change: transform;
 }
@@ -269,17 +274,14 @@
 .choice-chip { transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 100ms ease; }
 .choice-chip:active { transform: scale(.98); }
 .search-control { display: flex; min-width: 0; align-items: center; }
-.search-cancel { width: 0; opacity: 0; overflow: hidden; flex-shrink: 0; }
-.search-control[data-focused='true'] .search-cancel { width: 56px; opacity: 1; }
+.search-cancel { width: 0; opacity: 0; overflow: clip; flex-shrink: 0; }
+.search-control[data-focused='true'] .search-cancel { width: 58px; opacity: 1; }
+.search-cancel button:focus-visible { outline-offset: -3px; }
   /* pending/closing 的离屏偏移同样用视口高度：pending 是真实入场过渡的起点
      （showModal 的强制样式重算会让面板先以 pending 态获得首样式），
      固定视口偏移保证起点与内容高度变化解耦，桌面端也不会残留可见缝隙。 */
   .modal-sheet[data-state='closing'] .modal-sheet-panel { transform: translateY(var(--sheet-travel, 100dvh)); }
 .modal-sheet[data-state='closing'] .modal-sheet-backdrop { opacity: 0; }
-  /* 关闭首帧立即摘除背景模糊：backdrop-filter 随 opacity 逐帧淡出会迫使 iOS
-     对整页内容做连续重采样，列表卡片在真机上出现可见抖动。2px 模糊的质感
-     保留给静止展示，退出时只淡出颜色。 */
-  .modal-sheet[data-state='closing'] .modal-sheet-backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
   .modal-sheet[data-state='pending'] .modal-sheet-panel { transform: translateY(var(--sheet-travel, 100dvh)); }
 .modal-sheet[data-state='pending'] .modal-sheet-backdrop { opacity: 0; }
 .modal-sheet[data-ready='false'] .modal-sheet-panel { opacity: 0; }
@@ -292,12 +294,13 @@
   .modal-sheet-grip { display: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .modal-sheet-panel { transition: transform 480ms cubic-bezier(0.22, 1, 0.36, 1); }
-  .modal-sheet[data-sheet='picker'] .modal-sheet-panel { transition-duration: 340ms; }
+  .modal-sheet-panel { transition: transform 400ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .modal-sheet[data-sheet='picker'] .modal-sheet-panel { transition-duration: 280ms; }
   .modal-sheet[data-rebounding='true'] .modal-sheet-panel { transition-duration: 260ms; }
-  .modal-sheet-backdrop { transition: opacity 220ms ease-out; }
+  .modal-sheet-backdrop { transition: opacity 180ms ease-out; }
+  .dialog-scrim { animation: scrim-in 180ms ease-out; }
   .modal-sheet[data-state='closing'] .modal-sheet-panel,
-  .modal-sheet[data-state='closing'] .modal-sheet-backdrop { transition-duration: 300ms; }
+  .modal-sheet[data-state='closing'] .modal-sheet-backdrop { transition-duration: 260ms; }
   .warranty-disclosure, .category-disclosure, .filter-disclosure { transition: grid-template-rows 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease; }
   .search-cancel { transition: width 160ms ease-out, opacity 140ms ease-out; }
   .segmented-indicator { transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), width 180ms ease; }
@@ -326,15 +329,16 @@
   }
   @media (prefers-reduced-motion: no-preference) {
     .modal-sheet[data-sheet='detail'][data-state='open']:not([data-rebounding='true']) .modal-sheet-panel {
-      transition-duration: 430ms;
+      transition-duration: 360ms;
       transition-timing-function: cubic-bezier(.275, .8, .3, 1);
     }
     .modal-sheet[data-sheet='detail'][data-state='closing'] .modal-sheet-panel {
-      transition-duration: 340ms;
+      transition-duration: 280ms;
       transition-timing-function: cubic-bezier(.225, .2, .25, 1);
     }
   }
 }
+@keyframes scrim-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes panel-forward { from { opacity: .65; transform: translateX(12px); } to { opacity: 1; transform: translateX(0); } }
 @keyframes panel-back { from { opacity: .65; transform: translateX(-12px); } to { opacity: 1; transform: translateX(0); } }
 @keyframes route-forward { from { opacity: .85; transform: translateX(6px); } to { opacity: 1; transform: translateX(0); } }
@@ -435,14 +439,14 @@
 .collection-header .segmented-indicator { background: var(--color-accent-soft); }
 .collection-header [role='radio'][aria-checked='true'] { color: var(--color-accent); }
 .collection-header [role='radio'] .num { display: none; }
-.collection-toolbar .field-shell { border-radius: 999px; background: var(--color-chrome); padding-inline: 12px 4px; }
-.collection-toolbar input::placeholder { font-size: 13px; }
+.collection-toolbar .field-shell { border-radius: 999px; padding-inline: 12px 4px; }
 .search-tools { display: flex; align-items: center; gap: 2px; max-width: 180px; overflow: hidden; flex-shrink: 0; }
 .search-control[data-focused='true'] .search-tools { max-width: 0; opacity: 0; }
-.search-tool { display: flex; align-items: center; justify-content: center; min-width: 36px; height: 44px; color: var(--color-accent); }
-.collection-sort { position: relative; width: 36px; }
+.search-tool { display: flex; align-items: center; justify-content: center; min-width: 44px; height: 44px; color: var(--color-accent); }
+.search-tool:focus-visible { border-radius: 999px; outline-offset: -3px; }
+.collection-sort { position: relative; width: 44px; }
 .collection-sort select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
-.collection-sort:focus-within { outline: 2px solid var(--color-focus-ring); outline-offset: -4px; border-radius: 999px; }
+.collection-sort:has(select:focus-visible) { outline: 2px solid var(--color-focus-ring); outline-offset: -4px; border-radius: 999px; }
 @media (prefers-reduced-motion: no-preference) { .search-tools { transition: max-width 160ms ease, opacity 120ms ease; } }
 .collection-select {
   min-width: 0;
@@ -526,100 +530,6 @@
 }
 .item-card-details[data-expanded='true'] { grid-template-rows: 1fr; opacity: 1; }
 .detail-layout { margin-top: 16px; }
-.overview-assets {
-  --color-ink-primary: #ffffff;
-  --color-ink-secondary: #d1d4dc;
-  --color-ink-tertiary: #afb5c1;
-  --color-money: #ffffff;
-  --color-money-deep: #cad8f2;
-  --color-hero-line: rgba(255,255,255,.12);
-  background: linear-gradient(135deg, #21242c, #343841);
-}
-.form-identity { position: relative; min-height: 164px; margin-top: 18px; padding: 68px 20px 22px; border-radius: 24px; background: linear-gradient(130deg, #23262e, #343841); color: #fff; }
-/* 物品名称：带可见边框的输入框 + 浮动标签。
-   空态标签居中留在框内（看得见"这里能输入"），聚焦或有内容后缩小上移到框上方并常驻。
-   标签用 :placeholder-shown 判定，不依赖额外状态；placeholder 仅为一个空格。 */
-.form-name-field {
-  position: relative;
-  border: 1px solid rgba(255, 255, 255, .18);
-  border-radius: 16px;
-  background: rgba(255, 255, 255, .06);
-}
-.form-name-field:focus-within {
-  border-color: rgba(255, 255, 255, .58);
-  background: rgba(255, 255, 255, .10);
-  /* 深色卡上用浅色焦点环：全局深色焦点环在这个背景上不可见。 */
-  outline: 2px solid rgba(255, 255, 255, .7);
-  outline-offset: 2px;
-}
-.form-name {
-  display: block;
-  width: 100%;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  padding: 23px 14px 9px;
-  font-size: 26px;
-  font-weight: 600;
-  line-height: 1.2;
-  color: #fff;
-  caret-color: #9cc8ff;
-}
-.form-name::placeholder { color: transparent; }
-.form-name:focus-visible { outline: none; }
-.form-name-label {
-  position: absolute;
-  left: 14px;
-  top: 50%;
-  transform: translateY(-50%);
-  padding: 0 6px;
-  white-space: nowrap;
-  font-size: 16px;
-  line-height: 1.2;
-  color: rgba(255, 255, 255, .66);
-  pointer-events: none;
-}
-/* 缺口式浮动标签：收起后骑在边框上，::before 用卡片同色盖掉身后那段边框，
-   形成"边框在文字处断开"的效果（参考 Material outlined 输入框）。
-   #262931 是卡片渐变在该位置的取样色，避免接缝。 */
-.form-name-label::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: calc(50% + 1px);
-  background: #262931;
-  /* 定位伪元素默认画在文字之上；压到文字下方（标签的 transform 已形成
-     层叠上下文，不会掉到字段背景之下）。 */
-  z-index: -1;
-  opacity: 0;
-}
-.form-name:focus + .form-name-label,
-.form-name:not(:placeholder-shown) + .form-name-label {
-  top: 0;
-  transform: translateY(-50%);
-  font-size: 11px;
-  letter-spacing: .04em;
-  color: rgba(255, 255, 255, .74);
-}
-.form-name:focus + .form-name-label::before,
-.form-name:not(:placeholder-shown) + .form-name-label::before {
-  opacity: 1;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .form-name-field { transition: border-color 160ms ease, background-color 160ms ease; }
-  .form-name-label {
-    transition: top 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
-      font-size 180ms cubic-bezier(0.22, 1, 0.36, 1), color 160ms ease;
-  }
-  .form-name-label::before { transition: opacity 160ms ease; }
-}
-.form-cover { position: absolute; top: -20px; left: 18px; width: 72px; height: 72px; border-radius: 22px; padding: 5px; background: #30343f; box-shadow: 0 3px 12px rgba(0,0,0,.12); }
-.form-cover-edit { position: absolute; bottom: -4px; right: -5px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--color-surface); color: var(--color-ink-primary); border: 1px solid var(--color-line); font-size: 14px; }
-.form-field-button { min-width: 0; min-height: 88px; border: 1px solid var(--color-line); border-radius: 18px; background: var(--color-surface); padding: 16px; text-align: left; }
-.form-field-button:active { background: var(--color-surface-sunken); }
-
 @media (min-width: 640px) {
   .overview-objects { height: 188px; }
   .overview-object { height: 174px; width: 66%; }
@@ -653,6 +563,8 @@ body,
 html {
   /* 让 iOS 橡皮筋区域、桌面端画布也跟随主题，避免深色下露出白边 */
   background-color: var(--color-canvas);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 body {
@@ -679,29 +591,32 @@ p {
   text-wrap: pretty;
 }
 
-/* 键盘可达性：统一焦点环。
-   刻意用中性色而非强调色 —— 暖色焦点环在表单里会被误读成"校验错误"。
-   用 :where() 把优先级降到 0，方便具体组件（如 .field-shell）用普通工具类接管焦点样式。 */
+/* 键盘焦点沿控件自己的圆角描画。 */
 :where(:focus-visible) {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
-  border-radius: 6px;
+}
+.page-header-row button:focus-visible {
+  border-radius: 999px;
+  outline-offset: -3px;
 }
 
-/**
- * 带边框的输入容器（搜索框、金额输入等）。
- *
- * 焦点环画在**容器**上，而不是嵌在容器内部的 input 上 ——
- * 否则会出现"容器边框 + input 外圈"两重框，看起来像渲染故障。
- * 同时保留了 2px 的可见焦点指示，键盘可达性没有降低。
- */
-.field-shell:focus-within {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: 2px;
-}
-.field-shell input:focus-visible,
-.field-shell textarea:focus-visible {
+/* 输入时只给字段本身着色。键盘用户同样能循边界和光标定位。 */
+.field-control,
+.field-shell { border: 1px solid var(--color-line); }
+.field-control:focus,
+.field-shell:has(:is(input, textarea):focus) {
+  border-color: var(--color-focus-ring);
+  background-color: color-mix(in srgb, var(--color-accent-soft) 45%, var(--color-surface));
   outline: none;
+}
+.field-shell :is(input, textarea):focus { outline: none; }
+:where(input:not([type='checkbox'], [type='radio'], [type='file']), textarea) { caret-color: var(--color-accent); }
+@media (forced-colors: active) {
+  .field-control:focus, .field-shell:has(:is(input, textarea):focus) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 
 /* 选择态与选区：用强调色的极淡底色，替代浏览器默认蓝 */

@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 
 const CDP = `http://127.0.0.1:${process.env.EDGE_TEST_PORT ?? '9222'}`
 const BASE = process.env.DEV_BASE ?? 'http://127.0.0.1:5173'
-const OUT = '.tmp/browser-verification/interactions'
+const OUT = process.env.VERIFY_OUTPUT ?? '.tmp/browser-verification/interactions'
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const errors = []
 const results = []
@@ -64,9 +64,13 @@ class Session {
     await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...point })
     await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...point })
   }
+  async key(key, windowsVirtualKeyCode) {
+    const text = key === 'Enter' ? '\r' : undefined
+    await this.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key, windowsVirtualKeyCode, text })
+    await this.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode })
+  }
   async escape() {
-    await this.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
-    await this.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+    await this.key('Escape', 27)
   }
   async touchStart(selector) {
     const point = await this.ev(`(() => {
@@ -126,6 +130,7 @@ try {
     },true);`})
   await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
   await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+  await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] })
   await page.send('Page.navigate', { url: `${BASE}/items` })
   await page.until(`!!document.querySelector('input[aria-label="搜索物品"]')`)
   // Add fixtures only inside this disposable context; never clear an existing store/outbox.
@@ -143,11 +148,34 @@ try {
     });
   })()`)
   await page.until(`document.querySelectorAll('[data-item-card]').length === 18`)
+  await page.check('Card metrics align their numbers even when labels have different lengths', `(() => {
+    const metrics = document.querySelector('.item-metrics.grid');
+    const rows = [...metrics.children].map(cell => cell.lastElementChild.getBoundingClientRect().top);
+    return rows.length > 1 && Math.max(...rows) - Math.min(...rows) < 1;
+  })()`)
   await page.click('input[aria-label="搜索物品"]')
   await page.send('Input.insertText', { text: '交互样品' })
   await page.check('Search focus reveals a cancel action without replacing the input', `document.querySelector('.search-control').dataset.focused==='true' && !document.querySelector('.search-cancel').inert`)
   await page.click('.search-cancel button')
   await page.check('Cancel leaves the query intact and releases input focus', `document.querySelector('input[aria-label="搜索物品"]').value==='交互样品' && document.activeElement!==document.querySelector('input[aria-label="搜索物品"]')`)
+  await page.click('input[aria-label="搜索物品"]')
+  await page.until(`document.activeElement.closest('.field-shell')?.getAnimations().length === 0`)
+  await page.check('Search shows an accent border without another outline and the clear target is 44px', `(() => {
+    const input = document.activeElement
+    const shell = input.closest('.field-shell')
+    const clear = shell.querySelector('button[aria-label="清空"]')
+    const hit = clear.getBoundingClientRect()
+    return getComputedStyle(shell).borderTopColor === getComputedStyle(input).caretColor &&
+      getComputedStyle(shell).outlineStyle === 'none' && getComputedStyle(input).outlineStyle === 'none' &&
+      hit.width >= 44 && hit.height >= 44
+  })()`)
+  await page.key('Tab', 9)
+  await page.check('Keyboard can move from search input to Clear', `document.activeElement.ariaLabel === '清空'`)
+  await page.key('Tab', 9)
+  await page.check('Cancel remains available when keyboard focus moves inside search', `document.activeElement.matches('.search-cancel button') && !document.querySelector('.search-cancel').inert`)
+  await page.key('Enter', 13)
+  await page.until(`document.querySelector('.search-cancel').inert`)
+  await page.check('Keyboard Cancel closes search focus without discarding the query', `document.querySelector('.search-cancel').inert && document.querySelector('input[aria-label="搜索物品"]').value === '交互样品'`)
   await page.click('input[aria-label="搜索物品"]')
   await page.click('button[aria-label="清空"]')
   await page.check('Clear preserves keyboard focus and empties the query', `document.activeElement===document.querySelector('input[aria-label="搜索物品"]') && document.activeElement.value===''`)
@@ -240,14 +268,47 @@ try {
   await page.until(`!!document.querySelector('dialog input[aria-label="物品名称"]')`)
   await sleep(550)
   await page.check('Detail to edit reuses the same settled sheet instead of reopening', `detailFrame===document.querySelector('.modal-sheet-panel') && document.querySelectorAll('dialog:modal').length===1 && Math.abs(new DOMMatrixReadOnly(getComputedStyle(detailFrame).transform).m42)<1 && Math.abs(detailFrame.scrollTop-detailY)<2`)
+  await page.check('Entering edit focuses the only title and shows one Cancel action', `document.activeElement.matches('header h1:not([aria-hidden="true"])') && document.activeElement.textContent==='编辑物品' && document.querySelectorAll('dialog h1').length===1 && document.querySelectorAll('dialog button[aria-label="取消编辑"]').length===1`)
   await page.shot('09-edit-shared-panel')
+  await page.ev(`document.querySelector('dialog button[aria-label="取消编辑"]').focus({preventScroll:true})`)
+  await page.key('Tab', 9)
+  await page.check('Keyboard focus on Save follows the inside of its rounded button', `(() => {
+    const save = document.activeElement
+    const style = getComputedStyle(save)
+    return save.matches('button[aria-label="保存"]:focus-visible') && style.outlineStyle === 'solid' && style.outlineOffset === '-3px'
+  })()`)
   await page.click('dialog input[aria-label="物品名称"]')
+  await page.check('Focusing the item name shows only the field border', `(() => {
+    const input = document.activeElement
+    const style = getComputedStyle(input)
+    return input.ariaLabel === '物品名称' && style.outlineStyle === 'none' && style.borderTopColor === style.caretColor
+  })()`)
+  await page.shot('09a-edit-name-focus')
   await page.send('Input.insertText', { text: ' 草稿' })
   await page.ev(`window.nameDraft=document.querySelector('dialog input[aria-label="物品名称"]').value`)
-  await page.ev(`const category = document.querySelector('select[aria-label="选择分类"]'); category.selectedIndex = 1; category.dispatchEvent(new Event('change', {bubbles:true}));`)
+  const longCategory = await page.ev(`(async () => {
+    const { categoryRepository } = await import('/src/db/repositories/categoryRepository.ts')
+    return (await categoryRepository.create('家庭网络设备与日常办公配件备用收纳分类', fixtureCategory)).id
+  })()`)
+  await page.until(`!!document.querySelector('select[aria-label="选择分类"] option[value="${longCategory}"]')`)
+  await page.ev(`const category = document.querySelector('select[aria-label="选择分类"]'); category.value = '${longCategory}'; category.dispatchEvent(new Event('change', {bubbles:true}));`)
   await page.check('Changing the category keeps the record and name draft in place', `document.querySelector('input[aria-label="物品名称"]').value===nameDraft && document.querySelectorAll('dialog:modal').length===1`)
   await page.ev(`const source = document.querySelector('select[aria-label="选择购买来源"]'); source.value = 'jd'; source.dispatchEvent(new Event('change', {bubbles:true}));`)
   await page.check('Native source control changes the draft in place', `document.querySelector('select[aria-label="选择购买来源"]').value==='jd' && document.querySelector('input[aria-label="物品名称"]').value===nameDraft`)
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 844, deviceScaleFactor: 1, mobile: true })
+  await page.ev(`document.querySelector('select[aria-label="选择分类"]').closest('section').scrollIntoView({block:'center',behavior:'instant'})`)
+  await page.ev('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
+  await page.check('The complete category path wraps at 320px and the native control covers its row', `(() => {
+    const control = document.querySelector('select[aria-label="选择分类"]')
+    const row = control.closest('label')
+    const value = row.querySelector('.detail-select-value')
+    const hit = control.getBoundingClientRect()
+    return value.textContent === control.selectedOptions[0].textContent && value.clientHeight >= 40 &&
+      value.scrollWidth <= value.clientWidth + 1 && hit.height >= 44 && hit.width >= row.clientWidth - 1 &&
+      document.elementFromPoint(hit.x + 18, hit.y + hit.height / 2) === control
+  })()`)
+  await page.shot('09b-edit-category-narrow')
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
   await page.click('.cover-sources button', '图标库')
   await page.until(`document.querySelectorAll('dialog:modal').length===2`)
   await sleep(380)
@@ -346,10 +407,11 @@ try {
   for (const rate of [1, 4]) {
     await page.send('Emulation.setCPUThrottlingRate', { rate })
     const entryFrames = await page.ev(`(async () => {
-      const {assetRepository}=await import('/src/db/repositories/assetRepository.ts');
-      const original=assetRepository.listPresets;
-      const gate=new Promise(resolve=>setTimeout(resolve,180));
-      assetRepository.listPresets=async function(...args) { await gate; return original.apply(this,args) };
+      const {categoryRepository}=await import('/src/db/repositories/categoryRepository.ts');
+      const original=categoryRepository.listActive;
+      let releaseRead;
+      const gate=new Promise(resolve=>{releaseRead=resolve});
+      categoryRepository.listActive=async function(...args) { await gate; return original.apply(this,args) };
       const frames=[],start=performance.now();
       try {
         document.querySelector('a.nav-add').click();
@@ -358,16 +420,19 @@ try {
             const panel=document.querySelector('dialog[aria-label="新增物品"] .modal-sheet-panel');
             if(panel) {
               const rect=panel.getBoundingClientRect();
-              frames.push({time:time-start,top:rect.top,height:rect.height,scroll:panel.closest('dialog').scrollTop,
+              const frame={time:time-start,top:rect.top,height:rect.height,scroll:panel.closest('dialog').scrollTop,
                 visible:getComputedStyle(panel).opacity==='1' && rect.top<innerHeight && rect.bottom>0,
-                pending:panel.textContent.includes('正在载入表单'),form:!!panel.querySelector('input[aria-label="物品名称"]')});
+                pending:panel.textContent.includes('正在载入表单'),form:!!panel.querySelector('input[aria-label="物品名称"]')};
+              frames.push(frame);
+              if (frame.visible && frame.pending) releaseRead();
             }
+            if (time-start>700) releaseRead();
             if(time-start<2400) requestAnimationFrame(sample); else resolve();
           }
           requestAnimationFrame(sample);
         });
         return frames;
-      } finally { assetRepository.listPresets=original }
+      } finally { categoryRepository.listActive=original }
     })()`)
     await page.send('Emulation.setCPUThrottlingRate', { rate: 1 })
     await writeFile(`${OUT}/creation-entry-frames-${rate}x.json`, JSON.stringify(entryFrames, null, 2))
@@ -384,7 +449,9 @@ try {
     // 需要守住的不变量是"高度只随表单替换单调增长、不振荡"。
     const visibleHeights = visibleFrames.map(frame => frame.height)
     assert.ok(visibleHeights.every((height, index) => !index || height >= visibleHeights[index - 1] - 1), 'Entry height may only grow once as the form replaces the placeholder, never oscillate')
-    assert.ok(entryFrames[0].top >= 843 && visibleFrames.some(frame => frame.top > 20 && frame.top < 800) && visibleFrames.at(-1).top < 20, 'The sheet must travel continuously from the bottom to its resting position')
+    const restingFrame = visibleFrames.at(-1)
+    assert.ok(entryFrames[0].top >= 843 && visibleFrames.some(frame => frame.top > restingFrame.top + 20 && frame.top < 800) &&
+      Math.abs(restingFrame.top + restingFrame.height - 844) < 1, 'The sheet must travel continuously from below the screen until it meets the bottom')
     assert.ok(visibleFrames.every((frame, index) => !index || frame.top <= visibleFrames[index - 1].top + 1), 'Entry must not reverse or jump back down')
     results.push(`Creation entry at ${rate}x CPU starts with explicit loading state, monotonic height, no scroll`)
     console.log(`PASS Creation entry at ${rate}x CPU starts with explicit loading state, monotonic height, no scroll`)
@@ -392,10 +459,10 @@ try {
     await page.until(`!document.querySelector('dialog[open]')`)
   }
   await page.ev(`(async()=>{
-    const {assetRepository}=await import('/src/db/repositories/assetRepository.ts');
-    const original=assetRepository.listPresets;
-    const gate=new Promise(resolve=>{window.releaseFormRead=()=>{assetRepository.listPresets=original;resolve()}});
-    assetRepository.listPresets=async function(...args){await gate;return original.apply(this,args)};
+    const {categoryRepository}=await import('/src/db/repositories/categoryRepository.ts');
+    const original=categoryRepository.listActive;
+    const gate=new Promise(resolve=>{window.releaseFormRead=()=>{categoryRepository.listActive=original;resolve()}});
+    categoryRepository.listActive=async function(...args){await gate;return original.apply(this,args)};
   })()`)
   await page.click('a[aria-label="新增物品"]')
   // c1fe47e 起入场与异步数据解耦（见 INTEGRATION_RESULT.md：门控查询未释放时面板 3/3 轮照常打开并移动）；
@@ -409,11 +476,14 @@ try {
   await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
   await page.click('a[aria-label="新增物品"]')
   await page.until(`!!document.querySelector('[data-sheet="detail"][data-state="open"]')`)
-  // 全局 reduce 规则把过渡压到 0.01ms 而非移除；等面板就位（瞬时过渡结束、动画对象移除）后再断言。
-  await page.until(`(() => { const p=document.querySelector('.modal-sheet-panel'); return p && p.getBoundingClientRect().top<20 && !p.inert && p.getAnimations().length===0 })()`)
-  await page.check('Reduced motion opens the ready form without a transition or outer scroll', `(() => {
-    const panel=document.querySelector('.modal-sheet-panel');return panel.getBoundingClientRect().top<20 && panel.closest('dialog').scrollTop===0 && panel.getAnimations().length===0 && document.activeElement.classList.contains('item-panel-content') && !panel.inert;
-  })()`)
+  const reducedFormReady = `(() => {
+    const panel = document.querySelector('.modal-sheet-panel');
+    return panel && panel.querySelector('input[aria-label="物品名称"]') && !panel.inert &&
+      Math.abs(panel.getBoundingClientRect().bottom - innerHeight) < 1 && panel.getAnimations().length === 0 &&
+      panel.closest('dialog').scrollTop === 0 && document.activeElement.classList.contains('item-panel-content');
+  })()`
+  await page.until(reducedFormReady)
+  await page.check('Reduced motion opens the ready form without a transition or outer scroll', reducedFormReady)
   await page.escape()
   await page.until(`!document.querySelector('dialog[open]')`)
   await page.send('Emulation.setEmulatedMedia', { features: [] })
@@ -458,8 +528,25 @@ try {
   await page.ev(`document.querySelector('.modal-sheet-panel').scrollTop=0`)
   touch = await page.touchStart(creationTitle)
   await page.touchMove(touch, 220)
+  await page.ev(`window.releaseMotion = new Promise(resolve => {
+    const panel = document.querySelector('.modal-sheet-panel');
+    const position = () => new DOMMatrixReadOnly(getComputedStyle(panel).transform).m42;
+    const releasedAt = position();
+    let minimum = releasedAt;
+    let closing = false;
+    const deadline = performance.now() + 480;
+    function sample(time) {
+      if (panel.isConnected) {
+        minimum = Math.min(minimum, position());
+        closing ||= panel.closest('.modal-sheet').dataset.state === 'closing';
+      }
+      if (panel.isConnected && time < deadline) requestAnimationFrame(sample);
+      else resolve({ releasedAt, minimum, closing });
+    }
+    requestAnimationFrame(sample);
+  }); void 0`)
   await page.touchEnd()
-  await page.check('Dismissal continues from the released drag position', `(()=>{const panel=document.querySelector('.modal-sheet-panel');return !panel || (panel.closest('.modal-sheet').dataset.state==='closing' && new DOMMatrixReadOnly(getComputedStyle(panel).transform).m42>=215)})()`)
+  await page.check('Dismissal continues from the released drag position', `releaseMotion.then(({releasedAt, minimum, closing}) => releasedAt >= 200 && minimum >= releasedAt - 2 && closing)`)
   await page.until(`!document.querySelector('dialog[open]')`)
   await page.check('Long pull dismisses pristine creation and restores the list/focus', `location.pathname==='/items' && creationList.isConnected && document.activeElement.matches('a[aria-label="新增物品"]') && document.body.style.overflow===''`)
 
@@ -523,6 +610,7 @@ try {
     query:window.listInput?.value,expanded:window.listCard?.dataset.expanded,
     category:document.querySelector('button[aria-label="分类筛选"]')?.value,expectedCategory:window.fixtureCategory,
     sort:document.querySelector('select[aria-label="物品排序"]')?.value,overflow:document.body.style.overflow,
+    detailScroll:window.detailFrame?.scrollTop,expectedDetailScroll:window.detailY,
     viewport:[innerWidth,innerHeight],panel:document.querySelector('.modal-sheet-panel')?.getBoundingClientRect().toJSON(),
     events:window.modalEvents, dialogs:[...document.querySelectorAll('dialog')].map(d=>({label:d.ariaLabel,open:d.open}))})`).catch(() => null))
   await page?.shot('failure').catch(() => {})

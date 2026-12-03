@@ -18,10 +18,10 @@ export default function QuantityPriceFields({ quantity, setQuantity, priceText, 
   const [manual, setManual] = useState(false)
   const [draft, setDraft] = useState(String(quantity))
   const priceId = useId()
-  return <div className="grid grid-cols-2 gap-3">
+  return <div className="form-number-fields">
     <div className="form-number-card">
       <p className="mb-2 text-caption text-ink-tertiary">数量</p>
-      <div className="form-counter">
+      <div className="form-counter field-shell">
         {manual ? <input type="text" aria-label="物品数量" inputMode="numeric" pattern="[0-9]*" maxLength={4} value={draft}
           onFocus={event => event.target.select()} onChange={event => {
             if (!/^\d{0,4}$/.test(event.target.value)) return
@@ -37,7 +37,7 @@ export default function QuantityPriceFields({ quantity, setQuantity, priceText, 
     </div>
     {includePrice && <div className="form-number-card">
       <label htmlFor={priceId} className="mb-2 block text-caption text-ink-tertiary">{priceIsTotal ? '总价' : '单价'}</label>
-      <div className="form-counter">{setCurrency ? <select className="max-w-[55px] shrink-0 bg-transparent text-secondary" aria-label="货币" value={currency} onChange={e => setCurrency(e.target.value as Currency)}>
+      <div className="form-counter field-shell">{setCurrency ? <select className="max-w-[58px] shrink-0 bg-transparent text-secondary" aria-label="货币" value={currency} onChange={e => setCurrency(e.target.value as Currency)}>
           {CURRENCIES.map(code => <option key={code} value={code} aria-label={CURRENCY_LABELS[code]}>{code}</option>)}
         </select> : <span className="pl-1 text-ink-tertiary">{CURRENCY_SYMBOLS[currency]}</span>}
         <input id={priceId} aria-label={priceIsTotal ? '购买总价' : '购买单价'} inputMode="decimal" value={priceText} placeholder="0.00" className="text-right" onChange={e => setPriceText(e.target.value)} />

@@ -8,6 +8,7 @@ interface Props {
   /** 自定义左侧返回行为；默认 history back */
   onBack?: () => void
   backLabel?: string
+  backAriaLabel?: string
   /**
    * 浮层模式（Large Title 页面专用）：
    * 未折叠时 header 背景透明、居中标题隐藏（大标题在内容区承担层级）；
@@ -33,6 +34,7 @@ export default function PageHeader({
   right,
   onBack,
   backLabel,
+  backAriaLabel = '返回',
   floating = false,
   collapsed = true,
 }: Props) {
@@ -50,7 +52,7 @@ export default function PageHeader({
           type="button"
           onClick={onBack ?? (() => navigate(-1))}
           className={`flex min-h-[44px] min-w-[44px] items-center justify-center gap-0.5 ${backLabel ? 'chrome rounded-pill border border-line px-4' : floating ? '' : 'px-1'} text-ink-primary transition-opacity active:opacity-50`}
-          aria-label="返回"
+          aria-label={backAriaLabel}
         >
           {!backLabel && (floating ? (
             <ChromeCircle>
@@ -66,10 +68,11 @@ export default function PageHeader({
           {backLabel && <span className="text-body">{backLabel}</span>}
         </button>
         <h1
-          className={`flex-1 truncate text-center text-section text-ink-primary transition-opacity duration-200 ${
+          className={`flex-1 truncate text-center text-section text-ink-primary outline-none transition-opacity duration-200 ${
             solid && floating ? 'opacity-100' : floating ? 'opacity-0' : 'opacity-100'
           }`}
           aria-hidden={floating && !collapsed}
+          tabIndex={floating ? -1 : undefined}
         >
           {title}
         </h1>

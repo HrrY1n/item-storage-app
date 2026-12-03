@@ -133,7 +133,7 @@ export default function HomePage({ covered = false }: { covered?: boolean }) {
   return (
     <div className="page-content overview-page">
       <header className="overview-head">
-        <div className="min-w-0"><p className="text-[11px] font-semibold tracking-[.09em] text-ink-tertiary">物品库</p><h1 className="text-[31px] font-bold leading-tight text-ink-primary">概览</h1></div>
+        <h1 className="text-page-title text-ink-primary">概览</h1>
         <div className="overview-tools">
           <Link to="/calendar" aria-label="查看日历"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v5m10-5v5M3 11h18"/></svg></Link>
           {hasNativeItemTools() ? <button type="button" aria-label="扫描物品二维码" onClick={async () => {
@@ -155,17 +155,17 @@ export default function HomePage({ covered = false }: { covered?: boolean }) {
           <EmptyPlinthHero />
           <h2 className="mt-8 text-title-card text-ink-primary">还没有物品</h2>
           <p className="mx-auto mt-3 text-body text-ink-tertiary">0 件物品</p>
-          <Link to="/items/new" state={{ itemBackground: location }} className="mt-7 inline-flex min-h-12 items-center gap-2 rounded-pill bg-ink-solid px-7 text-secondary font-medium text-ink-inverse transition-transform active:scale-[0.97]">
+          <Link to="/items/new" state={{ itemBackground: location }} className="mt-7 inline-flex min-h-12 items-center gap-2 rounded-pill bg-accent px-7 text-secondary font-medium text-ink-inverse transition-transform active:scale-[0.97]">
             <span aria-hidden className="text-xl">＋</span>添加物品
           </Link>
         </div>
       ) : (
         <>
-          <section aria-label="持有概况" className="overview-assets overview-asset-card">
-            <div className="flex items-center justify-between"><div className="flex items-center gap-3"><h2 className="text-secondary text-ink-secondary">估算资产</h2>
-                {(currencies.length > 1 || currency !== 'CNY') && <select aria-label="资产统计币种" className="overview-currency" value={currency} onChange={event => setPreferredCurrency(event.target.value as Currency)}>
+          <section aria-label="持有概况" className="overview-asset-card">
+            <div className="flex items-center justify-between gap-1"><div className="flex min-w-0 flex-wrap items-center gap-x-3"><h2 className="text-section text-ink-primary">估算资产</h2>
+                {(currencies.length > 1 || currency !== 'CNY') && <select aria-label="资产统计币种" className="field-control overview-currency" value={currency} onChange={event => setPreferredCurrency(event.target.value as Currency)}>
                   {currencies.map(code => <option key={code} value={code}>{CURRENCY_LABELS[code]} · {code}</option>)}</select>}</div>
-              <button type="button" className="grid h-11 w-11 place-items-center" aria-label={hideAmounts ? '显示资产金额' : '隐藏资产金额'} aria-pressed={hideAmounts} onClick={() => setHideAmounts(!hideAmounts)}>
+              <button type="button" className="grid h-11 w-11 shrink-0 place-items-center rounded-pill text-ink-secondary active:bg-surface-sunken" aria-label={hideAmounts ? '显示资产金额' : '隐藏资产金额'} aria-pressed={hideAmounts} onClick={() => setHideAmounts(!hideAmounts)}>
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>{hideAmounts && <path d="m3 3 18 18"/>}</svg></button></div>
             <div className="overview-totals">
               <div><p>总价值</p><strong className={totalText.length > 9 ? 'overview-long-value' : undefined}>{hideAmounts ? '••••' : totalText}</strong></div>
@@ -185,7 +185,7 @@ export default function HomePage({ covered = false }: { covered?: boolean }) {
             <span aria-hidden="true">◷</span><div><strong>{item.name}</strong><p>{item.expiresOn} 到期</p></div></Link>)}
           {!expiring.length && !upcoming.length && <div className="overview-reminder"><span aria-hidden="true">
             <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m12 2 8 3v7c0 5-8 10-8 10s-8-5-8-10V5z"/><path d="m8 12 3 3 5-7"/></svg></span>
-            <div><strong>所有物品状态都很棒</strong><p>没有即将到期的物品</p></div></div>}
+            <div><strong>没有即将到期的物品</strong></div></div>}
           {expiring.length > 0 && (
             <section aria-label="保修提醒" className="mt-3 flex items-start gap-2 rounded-card border border-line bg-danger-soft py-1 pl-4 pr-1">
               <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1 py-2">

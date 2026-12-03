@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { Category, Tag } from '../domain/types'
 import { categoryPath } from '../domain/categoryTree'
 import { isPurchasePlatform, platformLabel, PURCHASE_PLATFORMS, todayString } from '../domain/purchase'
@@ -8,23 +8,42 @@ import QuantityPriceFields from './QuantityPriceFields'
 import DateField from './DateField'
 import TagChip from './TagChip'
 
-export const editInput = 'min-h-11 w-full rounded-control border border-line bg-surface-sunken px-3 text-[16px] text-ink-primary'
+export const editInput = 'field-control min-h-11 w-full min-w-0 rounded-control bg-surface-sunken px-3 text-body text-ink-primary'
+
+function PurchaseSelect({ label, value, description, onChange, children }: {
+  label: string
+  value: string
+  description: string
+  onChange: (value: string) => void
+  children: ReactNode
+}) {
+  return <label className="detail-select-row">
+    <span className="text-secondary text-ink-secondary" aria-hidden="true">{label}</span>
+    <span className="detail-select-value text-body text-ink-primary" aria-hidden="true">{description}</span>
+    <span className="detail-select-chevron" aria-hidden="true" />
+    <select aria-label={`选择${label}`} value={value} onChange={event => onChange(event.target.value)}>
+      {children}
+    </select>
+  </label>
+}
 
 export function DetailPurchaseFields({ draft, patch, categories }: {
   draft: DetailDraft; patch: (fields: Partial<DetailDraft>) => void; categories: Category[]
 }) {
+  const category = categoryPath(categories, draft.categoryId)
   return <div className="grid grid-cols-2 gap-3">
-    <label className="text-caption text-ink-tertiary">分类
-      <select aria-label="选择分类" className={editInput} value={draft.categoryId} onChange={e => patch({ categoryId: e.target.value })}>
+    <div className="col-span-2 divide-y divide-line-inner">
+      <PurchaseSelect label="分类" value={draft.categoryId} description={category || '未分类'} onChange={categoryId => patch({ categoryId })}>
+        {!category && <option value={draft.categoryId} disabled>未分类</option>}
         {categories.filter(c => c.id === draft.categoryId || !categories.some(child => child.parentId === c.id)).map(c =>
           <option key={c.id} value={c.id}>{categoryPath(categories, c.id)}</option>)}
-      </select>
-    </label>
-    <label className="text-caption text-ink-tertiary">购买来源
-      <select aria-label="选择购买来源" className={editInput} value={draft.platform ?? ''} onChange={e => patch({ platform: isPurchasePlatform(e.target.value) ? e.target.value : null })}>
-        <option value="">未填写</option>{PURCHASE_PLATFORMS.map(p => <option key={p} value={p}>{platformLabel(p)}</option>)}
-      </select>
-    </label>
+      </PurchaseSelect>
+      <PurchaseSelect label="购买来源" value={draft.platform ?? ''} description={draft.platform ? platformLabel(draft.platform) : '未填写'}
+        onChange={value => patch({ platform: isPurchasePlatform(value) ? value : null })}>
+        <option value="">未填写</option>
+        {PURCHASE_PLATFORMS.map(platform => <option key={platform} value={platform}>{platformLabel(platform)}</option>)}
+      </PurchaseSelect>
+    </div>
     <div className="col-span-2"><QuantityPriceFields quantity={Number(draft.quantity)} setQuantity={quantity => patch({ quantity: String(quantity) })}
       currency={draft.currency} setCurrency={currency => patch({ currency })}
       priceText={draft.price} setPriceText={price => patch({ price })} priceIsTotal={draft.priceIsTotal} setPriceIsTotal={priceIsTotal => patch({ priceIsTotal })} includePrice /></div>

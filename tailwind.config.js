@@ -13,18 +13,19 @@ export default {
        * - 指标数字（metric / metric-lg）是纯阿拉伯数字 + 等宽数位，负字距才是正解。
        */
       fontSize: {
-        'page-title': ['clamp(24px, 2.6vw, 36px)', { lineHeight: '1.25', letterSpacing: '0', fontWeight: '700' }],
-        'title-card': ['22px', { lineHeight: '28px', letterSpacing: '0.01em', fontWeight: '600' }],
-        section: ['17px', { lineHeight: '24px', letterSpacing: '0.02em', fontWeight: '600' }],
-        item: ['15px', { lineHeight: '21px', fontWeight: '500' }],
-        body: ['16px', { lineHeight: '1.6' }],
-        secondary: ['13px', { lineHeight: '19px' }],
-        caption: ['12px', { lineHeight: '17px' }],
+        'page-title': ['clamp(1.75rem, 1.38rem + 1.5vw, 2.25rem)', { lineHeight: '1.2', fontWeight: '700' }],
+        'title-card': ['1.375rem', { lineHeight: '1.3', fontWeight: '600' }],
+        'item-title': ['1.5rem', { lineHeight: '1.25', fontWeight: '650' }],
+        section: ['1.0625rem', { lineHeight: '1.4', fontWeight: '600' }],
+        item: ['1rem', { lineHeight: '1.375', fontWeight: '550' }],
+        body: ['1rem', { lineHeight: '1.5' }],
+        secondary: ['.875rem', { lineHeight: '1.4' }],
+        caption: ['.75rem', { lineHeight: '1.45' }],
         /* 展示级：指标数字（等宽数位 + 负字距，避免刷新时宽度跳动） */
         metric: ['30px', { lineHeight: '36px', letterSpacing: '-0.02em', fontWeight: '600' }],
         'metric-lg': ['clamp(36px, 3.8vw, 52px)', { lineHeight: '1.15', letterSpacing: '-0.035em', fontWeight: '600' }],
         /* 眉标：中文短标签，字距微开（中文不宜大间距） */
-        label: ['11px', { lineHeight: '14px', letterSpacing: '0.06em', fontWeight: '500' }],
+        label: ['.75rem', { lineHeight: '1.4', letterSpacing: '0.025em', fontWeight: '550' }],
       },
       /**
        * 颜色：**全部指向 CSS 语义变量**（见 src/index.css 的双主题定义）。
