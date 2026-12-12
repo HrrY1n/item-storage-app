@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 const BASE = process.env.DEV_BASE ?? 'http://127.0.0.1:5173', CDP = `http://127.0.0.1:${process.env.EDGE_TEST_PORT ?? '9222'}`
-const OUT = '.tmp/form-state-verification'
+const OUT = process.env.VERIFY_OUTPUT ?? '.tmp/form-state-verification'
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 const observations = [], exceptions = [], requests = []
 class Session {
@@ -78,7 +78,7 @@ async function test(label, fn) {
     const target = (await (await fetch(CDP + '/json/list')).json()).find(target => target.id === targetId)
     page = await connect(target.webSocketDebuggerUrl)
     await page.send('Page.enable'); await page.send('Runtime.enable')
-    await page.send('Fetch.enable', { patterns: [{ urlPattern: BASE + '/api/*' }] })
+    await page.send('Fetch.enable', { patterns: [{ urlPattern: '*/api/*' }] })
     await page.send('Emulation.setFocusEmulationEnabled', { enabled: true })
     await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
     const result = await fn(page)
@@ -145,8 +145,240 @@ await mkdir(OUT, { recursive: true })
 const field = 'input[aria-label="物品名称"]'
 const amount = 'input[placeholder^="0.00"]'
 const state = page => page.ev(`import('/src/db/repositories/syncRepository.ts').then(async ({syncRepository}) => {const s = await syncRepository.getState(); return {enabled:s.enabled, credentialsCleared:s.secret === null && s.keyId === null};})`)
-const enable = page => page.ev(`import('/src/db/repositories/syncRepository.ts').then(({syncRepository}) => syncRepository.initCredentials('synthetic-audit-secret-000000000000000000', 'audit-key', {enabled:true}))`)
+const enable = page => page.ev(`import('/src/db/repositories/syncRepository.ts').then(async ({syncRepository}) => {
+  await syncRepository.initCredentials('synthetic-audit-secret-000000000000000000', 'audit-key', {enabled:true})
+})`)
+const offline = page => page.send('Page.addScriptToEvaluateOnNewDocument', {
+  source:`Object.defineProperty(navigator, 'onLine', {value:false})`,
+})
+const preview = `document.querySelector('dialog[open][aria-label="恢复后将替换当前数据"]')`
+const expired = `document.querySelector('dialog[open][aria-label="备份预览已过期"]')`
+const restoreState = page => page.ev(`(async () => {
+  const {db} = await import('/src/db/db.ts')
+  const {syncRepository} = await import('/src/db/repositories/syncRepository.ts')
+  const session = await syncRepository.getState()
+  return { items:await db.items.toArray(), queue:await db.syncQueue.toArray(),
+    epoch:session?.sessionEpoch, enabled:session?.enabled, paired:!!session?.keyId && !!session?.secret }
+})()`)
+
+async function chooseBackup(page, variant = 'original') {
+  await page.ev(`(async () => {
+    const {readSnapshot} = await import('/src/db/repositories/backupRepository.ts')
+    const {exportBackup} = await import('/src/services/backupService.ts')
+    const snapshot = await readSnapshot()
+    const variant = ${JSON.stringify(variant)}
+    if (variant !== 'original') snapshot.items[0].name = '备份中的物品'
+    if (variant === 'missing') Object.assign(snapshot.items[0], {
+      sourceType:'from_photo', iconAssetId:'lost-cover', photoAssetIds:['lost-cover']
+    })
+    const {blob, fileName} = await exportBackup(snapshot)
+    const transfer = new DataTransfer()
+    transfer.items.add(new File([blob], fileName, {type:'application/zip'}))
+    const input = document.querySelector('input[type="file"]')
+    input.files = transfer.files
+    input.dispatchEvent(new Event('change', {bubbles:true}))
+  })()`)
+  await page.wait(`!!${preview}`, 'restore confirmation')
+  const text = await page.ev(`${preview}.innerText`)
+  for (const part of ['备份于', '物品 1', '分类', '标签', '替换本机数据', '关闭同步', '清空待同步队列', '删除指令']) {
+    assert(text.includes(part), 'Missing warning: ' + part)
+  }
+  assert(!text.includes('导出备份'))
+  if (variant === 'missing') {
+    assert(text.includes('1 张图片缺失') && text.includes('仍要恢复'))
+  } else {
+    assert(!text.includes('图片缺失'))
+  }
+  return text
+}
+
+async function checkPreviewLayout(page, width, height, name) {
+  await page.send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor:1, mobile:true})
+  await pause(300)
+  const layout = await page.ev(`(() => {
+    const dialog = ${preview}
+    const region = dialog.querySelector('section')
+    region.scrollTop = region.scrollHeight
+    const buttons = [...dialog.querySelectorAll('button')]
+    const reachable = buttons.every(button => {
+      const r = button.getBoundingClientRect()
+      return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && r.height >= 44 &&
+        document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('button') === button
+    })
+    return { width:innerWidth, height:innerHeight, buttons:buttons.length, reachable,
+      readable:region.clientHeight > 0 && region.scrollWidth <= region.clientWidth + 1 &&
+        region.scrollTop + region.clientHeight >= region.scrollHeight - 1,
+      scrolled:region.scrollTop > 0 }
+  })()`)
+  assert.deepEqual(layout, {width, height, buttons:2, reachable:true, readable:true, scrolled:height < 300})
+  await page.shot(name)
+}
+
+async function escapeDialog(page) {
+  for (const type of ['keyDown', 'keyUp']) {
+    await page.send('Input.dispatchKeyEvent', {type, key:'Escape', code:'Escape', windowsVirtualKeyCode:27})
+  }
+}
+
+async function tapButtons(page, ...indexes) {
+  await page.send('Emulation.setTouchEmulationEnabled', {enabled:true})
+  const points = await page.ev(`[...${preview}.querySelectorAll('button')].map(button => {
+    const r = button.getBoundingClientRect()
+    return {x:r.x + r.width / 2, y:r.y + r.height / 2}
+  })`)
+  for (const index of indexes) {
+    await page.send('Input.dispatchTouchEvent', {type:'touchStart', touchPoints:[points[index]]})
+    await page.send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]})
+  }
+}
+
+// Hold only the synthetic context's replace transaction, so the busy state is deterministic.
+const holdRestore = page => page.ev(`(async () => {
+  const {db} = await import('/src/db/db.ts')
+  const transaction = db.transaction
+  const gate = new Promise(resolve => { window.releaseRestore = resolve })
+  window.restoreCalls = 0
+  db.transaction = function (mode, tables, ...rest) {
+    if (mode === 'rw' && Array.isArray(tables) && tables.includes(db.items) && tables.includes(db.syncState)) {
+      window.restoreCalls++
+      return gate.then(() => transaction.call(this, mode, tables, ...rest))
+    }
+    return transaction.call(this, mode, tables, ...rest)
+  }
+})()`)
+
 try {
+  await test('stale preview rejects replaced queue IDs and a write while waiting for the transaction', async page => {
+    await offline(page)
+    await page.nav('/settings')
+    await seed(page)
+    await enable(page)
+    const before = await restoreState(page)
+    assert.equal(before.queue.length, 1)
+    const text = await chooseBackup(page, 'changed')
+    assert(text.includes('待同步 1 条，其中删除指令 0 条') && !text.includes('旧标签'))
+    await page.ev(`(async () => {
+      const {db} = await import('/src/db/db.ts')
+      const {itemRepository} = await import('/src/db/repositories/itemRepository.ts')
+      const [row] = await db.items.toArray()
+      await itemRepository.update(row.id, {...row, name:'预览后编辑', tagIds:[]})
+    })()`)
+    const edit = await restoreState(page)
+    assert.equal(edit.items[0].name, '预览后编辑')
+    assert.equal(edit.queue.length, 1)
+    assert.notEqual(edit.queue[0].id, before.queue[0].id)
+    assert.equal(edit.epoch, before.epoch)
+    await page.click('恢复', 'dialog button')
+    await page.wait(`!${preview} && ${expired}?.innerText.includes('本次未恢复')`, 'stale edit blocked')
+    assert.deepEqual(await restoreState(page), edit)
+    await page.ev(`Promise.all(${expired}.getAnimations({subtree:true}).map(animation => animation.finished)).then(() => true)`)
+    await page.shot('restore-preview-expired')
+
+    await holdRestore(page)
+    await page.click('重新预览', 'dialog button')
+    await page.wait(`!!${preview}`, 'fresh preview after edit')
+    assert.deepEqual(await restoreState(page), edit)
+    assert.equal(await page.ev('window.restoreCalls'), 0)
+    await page.click('恢复', 'dialog button')
+    await page.wait('window.restoreCalls === 1', 'waiting for replace transaction')
+    await page.ev(`import('/src/db/repositories/syncRepository.ts').then(({syncRepository}) => syncRepository.enqueueDelete('tag','another-tag'))`)
+    const queued = await restoreState(page)
+    await page.ev('window.releaseRestore()')
+    await page.wait(`!${preview} && !!${expired}`, 'change before transaction blocked')
+    assert.deepEqual(await restoreState(page), queued)
+    await page.click('重新预览', 'dialog button')
+    await page.wait(`${preview}?.innerText.includes('待同步 2 条，其中删除指令 1 条')`, 'refreshed counts')
+    assert.deepEqual(await restoreState(page), queued)
+    assert.equal(await page.ev('window.restoreCalls'), 1)
+    await page.click('仍要恢复', 'dialog button')
+    await page.wait(`!${preview} && document.body.innerText.includes('已从备份恢复数据')`, 'fresh consent accepted')
+    const restored = await restoreState(page)
+    assert.equal(restored.items[0].name, '备份中的物品')
+    assert.equal(restored.epoch, before.epoch + 1)
+    assert(!restored.queue.length && !restored.enabled && !restored.paired)
+    return {sameCount:1, replacedIdBlocked:true, queuedBeforeTransactionBlocked:true, staleStatePreserved:true,
+      refreshedDeleteCount:1, explicitReconfirmation:true, epochBefore:before.epoch, epochAfter:restored.epoch}
+  })
+  await test('paired restore keeps pending deletes on cancel and commits a missing-image ZIP once', async page => {
+    await offline(page)
+    await page.nav('/settings')
+    await seed(page)
+    await enable(page)
+    await page.ev(`import('/src/db/repositories/syncRepository.ts').then(({syncRepository}) => syncRepository.enqueueDelete('tag','removed-tag'))`)
+    const before = await restoreState(page)
+    assert(before.paired && before.enabled && before.queue.some(row => row.op === 'delete'))
+    await holdRestore(page)
+    const text = await chooseBackup(page, 'missing')
+    assert(text.includes('待同步 2 条，其中删除指令 1 条') && text.includes('请先取消并完成同步') && text.includes('保存恢复码'))
+    assert(text.includes('ZIP 不保存删除指令') && text.includes('旧标签可能再次出现'))
+    await checkPreviewLayout(page, 320, 568, 'restore-preview-narrow')
+    await checkPreviewLayout(page, 568, 246, 'restore-preview-landscape')
+    await page.click('取消', 'dialog button')
+    await page.wait(`!${preview}`, 'cancelled preview')
+    assert.equal(await page.ev('window.restoreCalls'), 0)
+    assert.deepEqual(await restoreState(page), before)
+    await chooseBackup(page, 'missing')
+    await page.ev(`(() => {
+      const confirm = ${preview}.querySelector('button:last-child')
+      confirm.click()
+      confirm.click()
+    })()`)
+    await page.wait(`window.restoreCalls === 1 && ${preview}?.innerText.includes('正在恢复…')`, 'single pending restore')
+    assert.equal(await page.ev(`${preview}.querySelectorAll('button:disabled').length`), 2)
+    await tapButtons(page, 1, 1, 0)
+    await page.ev(`${preview}.querySelector('.dialog-scrim').click()`)
+    await escapeDialog(page)
+    assert(await page.ev(`${preview}?.innerText.includes('正在恢复…')`))
+    assert.deepEqual(await restoreState(page), before)
+    await page.ev('window.releaseRestore()')
+    await page.wait(`!${preview} && document.body.innerText.includes('记录已恢复，缺少 1 张图片')`, 'missing-image result')
+    assert.equal(await page.ev('window.restoreCalls'), 1)
+    const after = await restoreState(page)
+    assert.equal(after.epoch, before.epoch + 1)
+    assert(!after.enabled && !after.paired && !after.queue.length)
+    assert.equal(after.items[0].name, '备份中的物品')
+    return {cancelPreservedQueue:true, pendingCount:2, deleteCount:1, missingImages:1, narrowAndLandscape:true, busyDismissBlocked:true,
+      writes:1, epochBefore:before.epoch, epochAfter:after.epoch}
+  })
+  await test('local-only preview cancels without writes, rolls back a failed restore and allows retry', async page => {
+    await page.nav('/settings')
+    await seed(page)
+    const before = await restoreState(page)
+    const text = await chooseBackup(page, 'changed')
+    assert(text.includes('本地队列 1 条，其中删除指令 0 条') && text.includes('本机未配对'))
+    assert(!text.includes('恢复码') && !text.includes('完成同步') && text.includes('仅保存在本机'))
+    await checkPreviewLayout(page, 320, 568, 'restore-preview-local')
+    await escapeDialog(page)
+    await page.wait(`!${preview}`, 'Escape cancelled preview')
+    assert.deepEqual(await restoreState(page), before)
+    await chooseBackup(page, 'changed')
+    await page.ev(`${preview}.querySelector('.dialog-scrim').click()`)
+    await page.wait(`!${preview}`, 'scrim cancelled preview')
+    assert.deepEqual(await restoreState(page), before)
+    await chooseBackup(page, 'changed')
+    // Fail inside the real transaction, after the original records have been cleared.
+    await page.ev(`(async () => {
+      const {db} = await import('/src/db/db.ts')
+      const fail = () => { throw new Error('Synthetic restore failure') }
+      db.items.hook('creating', fail)
+      window.removeFailure = () => db.items.hook('creating').unsubscribe(fail)
+    })()`)
+    await page.click('恢复', 'dialog button')
+    await page.wait(`!${preview} && document.body.innerText.includes('恢复失败，当前数据未被改动')`, 'restore failure')
+    assert.deepEqual(await restoreState(page), before)
+    await page.ev('window.removeFailure()')
+    await holdRestore(page)
+    await chooseBackup(page, 'changed')
+    await pause(300)
+    await tapButtons(page, 1, 1)
+    await page.wait(`window.restoreCalls === 1 && ${preview}?.innerText.includes('正在恢复…')`, 'single touch restore')
+    await page.ev('window.releaseRestore()')
+    await page.wait(`!${preview} && document.body.innerText.includes('已从备份恢复数据')`, 'retry success')
+    assert.equal(await page.ev('window.restoreCalls'), 1)
+    assert.equal((await restoreState(page)).items[0].name, '备份中的物品')
+    return {localOnlyWarning:true, pendingCount:1, deleteCount:0, escapeCancelled:true, scrimCancelled:true, rollbackPreservedQueue:true,
+      retrySucceeded:true, touchWrites:1}
+  })
   await test('native tabs follow the committed router, leave sheets uncovered and recover from bridge failure', async page => {
     await captureNativeTabs(page)
     const selected = (id, visible = true) =>
@@ -295,15 +527,10 @@ try {
     assert.equal(await page.ev(`import('/src/db/db.ts').then(({db}) => db.syncQueue.count())`), queued)
     await enable(page)
     await page.wait(`document.body.innerText.includes('关闭同步')`, 'reenabled settings')
-    await page.ev(`(async () => {
-      const {exportBackup} = await import('/src/services/backupService.ts');
-      const {blob,fileName} = await exportBackup();
-      const transfer = new DataTransfer(); transfer.items.add(new File([blob], fileName, {type:'application/zip'}));
-      const input = document.querySelector('input[type="file"]'); input.files = transfer.files; input.dispatchEvent(new Event('change',{bubbles:true}));
-    })()`)
-    await page.wait(`document.body.innerText.includes('恢复后将替换当前数据')`, 'restore confirmation')
+    const text = await chooseBackup(page)
+    assert(text.includes('待同步 1 条，其中删除指令 0 条') && !text.includes('仍要恢复'))
     await page.click('恢复', 'dialog button')
-    await page.wait(`document.body.innerText.includes('已从备份恢复全部数据')`, 'restore success')
+    await page.wait(`document.body.innerText.includes('已从备份恢复数据')`, 'restore success')
     await page.wait(`!!document.querySelector('input[placeholder="粘贴恢复码"]') && !document.body.innerText.includes('关闭同步')`, 'restored disabled UI')
     assert.deepEqual(await state(page), {enabled:false, credentialsCleared:true})
     assert.equal((await item(page, id)).name, '审计夹具')
@@ -324,7 +551,7 @@ try {
     assert.equal(await page.ev(`(document.querySelector('.modal-sheet-panel') ?? document.scrollingElement).scrollTop`), scrollBefore)
     await page.wait(`!!document.querySelector(${JSON.stringify(field)})`, 'edit route')
     await page.fill(field, '尚未保存的草稿')
-    for (const back of ['history.back()', `document.querySelector('header button[aria-label="返回"]').click()`]) {
+    for (const back of ['history.back()', `document.querySelector('header button[aria-label="取消编辑"]').click()`]) {
       await page.ev(back)
       await page.wait(`document.body.innerText.includes('放弃此次修改')`, 'back confirmation')
       await page.click('继续编辑')

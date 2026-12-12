@@ -5,7 +5,7 @@ import App from './App'
 import { ThemeProvider } from './theme/ThemeProvider'
 import { loadDemoData } from './mock/loadDemoData'
 import { db } from './db/db'
-import { exportBackup, readAndValidateBackup, restoreFromPayload } from './services/backupService'
+import { exportBackup, previewBackup, restoreFromPayload } from './services/backupService'
 import { startPwaUpdate } from './services/pwaUpdate'
 import { requestSync, startSync } from './services/syncService'
 
@@ -36,10 +36,9 @@ if (import.meta.env.DEV) {
     async restore(): Promise<string> {
       const blob = w.__exportedBackupBlob as Blob | undefined
       if (!blob) throw new Error('no exported backup blob')
-      const r = await readAndValidateBackup(blob)
+      const r = await previewBackup(blob)
       if (!r.ok) throw new Error(r.error)
-      await restoreFromPayload(r.payload)
-      return 'restored'
+      return restoreFromPayload(r.payload, r.local)
     },
   }
 }

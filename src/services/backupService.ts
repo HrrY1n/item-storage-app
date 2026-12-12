@@ -1,7 +1,10 @@
 import type JSZip from 'jszip'
+import { presetIconOfAssetId } from '../data/icons'
 import {
+  readRestoreState,
   readSnapshot,
   replaceAllWithBackupAndDisableSync,
+  type RestoreState,
   type Snapshot,
 } from '../db/repositories/backupRepository'
 import {
@@ -52,6 +55,40 @@ function buildManifest(snapshot: Snapshot, now: Date): BackupManifest {
     tagCount: snapshot.tags.length,
     assetCount: snapshot.assets.length,
   }
+}
+
+/** 预览按备份内可见的业务记录计数，导出清单和恢复载荷仍保留软删除记录。 */
+function previewSummary(payload: BackupPayload, exportedAt: string): BackupSummary {
+  return {
+    exportedAt,
+    itemCount: payload.items.filter(item => item.deletedAt === null && item.recordKind === undefined).length,
+    categoryCount: payload.categories.filter(category => category.deletedAt === null).length,
+    tagCount: payload.tags.length,
+    assetCount: payload.assets.length,
+  }
+}
+
+/** 只检查图片文件是否随包提供。内置图标和旧版路径资源不依赖 ZIP 二进制。 */
+function countMissingImages(payload: BackupPayload): number {
+  const missing = new Set<string>()
+  const known = new Set<string>()
+  for (const asset of payload.assets) {
+    known.add(asset.id)
+    if (asset.kind !== 'preset' && !asset.path?.trim() && !asset.blob?.size) {
+      missing.add(asset.id)
+    }
+  }
+  // 恢复会自动补齐当前内置图标。旧同步记录的来源可能被默认填为 preset。
+  const missingReference = (id: string) => !known.has(id) && !presetIconOfAssetId(id)
+  for (const item of payload.items) {
+    const cover = item.iconAssetId
+    const legacyPreset = item.sourceType === 'preset' && cover.startsWith('preset-')
+    if (cover && !legacyPreset && missingReference(cover)) missing.add(cover)
+    for (const id of item.photoAssetIds ?? []) {
+      if (missingReference(id)) missing.add(id)
+    }
+  }
+  return missing.size
 }
 
 /**
@@ -168,9 +205,11 @@ export function downloadBlob(blob: Blob, fileName: string): void {
   URL.revokeObjectURL(url)
 }
 
-export type ReadResult =
-  | { ok: true; summary: BackupSummary; payload: BackupPayload }
-  | { ok: false; error: string }
+type BackupInput = Blob | ArrayBuffer | Uint8Array
+type ParsedBackup = { ok: true; summary: BackupSummary; payload: BackupPayload; missingImageCount: number }
+type ReadFailure = { ok: false; error: string }
+export type ReadResult = ParsedBackup | ReadFailure
+export type RestorePreview = ParsedBackup & { local: RestoreState }
 
 /** parseJson 只依赖 asnyc('string')，用最小结构类型解耦，避免依赖 JSZip 的内部类型 */
 interface ZipTextFile {
@@ -190,9 +229,7 @@ async function parseJson<T>(file: ZipTextFile, label: string): Promise<T | { __e
  * 读取并**只做校验**，完全不触碰数据库。
  * 返回可写入的 payload，但写入必须等用户确认后由 restoreFromPayload 执行。
  */
-export async function readAndValidateBackup(
-  input: Blob | ArrayBuffer | Uint8Array,
-): Promise<ReadResult> {
+export async function readAndValidateBackup(input: BackupInput): Promise<ReadResult> {
   const JSZipCtor = await loadJSZip()
 
   let zip: JSZip
@@ -236,11 +273,18 @@ export async function readAndValidateBackup(
   }
 
   const payload = toBackupPayload(dataResult.value, assetFiles)
-  return { ok: true, summary: toSummary(manifestResult.value), payload }
+  const summary = previewSummary(payload, manifestResult.value.exportedAt)
+  return { ok: true, summary, payload, missingImageCount: countMissingImages(payload) }
 }
 
-/** 真正执行替换写入：必须在校验通过 + 用户确认之后调用 */
-export async function restoreFromPayload(payload: BackupPayload): Promise<void> {
-  // 业务替换、旧 outbox 清理和旧会话失效必须一起提交；失败时全部回滚。
-  await replaceAllWithBackupAndDisableSync(payload)
+/** 文件校验通过后再读本机状态，取消预览时直接丢弃两者。 */
+export async function previewBackup(input: BackupInput): Promise<RestorePreview | ReadFailure> {
+  const result = await readAndValidateBackup(input)
+  if (!result.ok) return result
+  return { ...result, local: await readRestoreState() }
+}
+
+/** 只使用用户确认的那次预览。过期时返回给界面，由用户决定是否重新预览。 */
+export function restoreFromPayload(payload: BackupPayload, expected: RestoreState) {
+  return replaceAllWithBackupAndDisableSync(payload, expected)
 }

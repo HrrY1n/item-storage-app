@@ -4,7 +4,7 @@ import { itemRepository } from '../../db/repositories/itemRepository'
 import { tagRepository } from '../../db/repositories/tagRepository'
 import { syncRepository } from '../../db/repositories/syncRepository'
 import { replaceAllWithBackupAndDisableSync } from '../../db/repositories/backupRepository'
-import { buildBackupArchive, readAndValidateBackup } from '../../services/backupService'
+import { buildBackupArchive, previewBackup } from '../../services/backupService'
 import { SyncEngine } from './syncEngine'
 import type { SyncEngineHost } from './syncEngine'
 import type { RemoteChange } from './syncTransport'
@@ -162,10 +162,11 @@ describe('备份恢复 → 以本机数据重新配对的标签删除回弹', ()
     // 3. 导出备份（此刻标签已不在备份内容中），经真实校验路径后按生产恢复事务落库
     //    （replaceAllWithBackupAndDisableSync 清空 outbox、禁用同步）
     const { zip } = await buildBackupArchive()
-    const validated = await readAndValidateBackup(await zip.generateAsync({ type: 'uint8array' }))
+    const validated = await previewBackup(await zip.generateAsync({ type: 'uint8array' }))
     if (!validated.ok) throw new Error(validated.error)
     expect(validated.payload.tags.map(t => t.id)).not.toContain(tag.id)
-    await replaceAllWithBackupAndDisableSync(validated.payload)
+    expect(validated.local.deleteCount).toBe(1)
+    expect(await replaceAllWithBackupAndDisableSync(validated.payload, validated.local)).toBe('restored')
     expect(await db.tags.get(tag.id)).toBeUndefined()
     // 恢复清空了 outbox：删除事实就此丢失
     expect(await db.syncQueue.toArray()).toHaveLength(0)

@@ -8,7 +8,7 @@ import { seedIfEmpty } from '../seed'
 import { onSyncDirty, resetSyncDirtyListeners } from '../syncDirty'
 import { upgradeDefaultCategories } from './categoryRepository'
 import { syncRepository } from './syncRepository'
-import { readSnapshot, replaceAllWithBackupAndDisableSync } from './backupRepository'
+import { readRestoreState, readSnapshot, replaceAllWithBackupAndDisableSync } from './backupRepository'
 import { itemRepository } from './itemRepository'
 
 const then = '2026-01-01T00:00:00.000Z'
@@ -185,7 +185,7 @@ describe('默认分类增量升级', () => {
     await legacyTree()
     const oldBackup = await readSnapshot()
     await upgradeDefaultCategories()
-    await replaceAllWithBackupAndDisableSync(oldBackup)
+    await replaceAllWithBackupAndDisableSync(oldBackup, await readRestoreState())
     expect(await db.categories.count()).toBe(56)
     expect(await db.syncQueue.count()).toBe(0)
     expect((await db.appMeta.get('defaultCategoriesVersion'))?.value).toBe('2')
@@ -193,7 +193,7 @@ describe('默认分类增量升级', () => {
     await db.categories.update(photo.id, { deletedAt: then })
     const newBackup = await readSnapshot()
     expect(newBackup.appMeta.defaultCategoriesVersion).toBe('2')
-    await replaceAllWithBackupAndDisableSync(newBackup)
+    await replaceAllWithBackupAndDisableSync(newBackup, await readRestoreState())
     expect(await db.categories.toArray()).toEqual(newBackup.categories)
   })
 })

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from './db'
 import { initializeLocalData, LOCAL_DATA_VERSION_KEY } from './initialize'
 import { PRESET_ICONS } from '../data/icons'
-import { readSnapshot, replaceAllWithBackupAndDisableSync } from './repositories/backupRepository'
+import { readRestoreState, readSnapshot, replaceAllWithBackupAndDisableSync } from './repositories/backupRepository'
 
 beforeEach(async () => {
   await Promise.all(db.tables.map(table => table.clear()))
@@ -51,7 +51,7 @@ describe('local initialization fast path', () => {
     await initializeLocalData()
     const payload = await readSnapshot()
     expect(payload.appMeta[LOCAL_DATA_VERSION_KEY]).toBeUndefined()
-    await replaceAllWithBackupAndDisableSync(payload)
+    await replaceAllWithBackupAndDisableSync(payload, await readRestoreState())
     expect(await db.appMeta.get(LOCAL_DATA_VERSION_KEY)).toBeUndefined()
     await initializeLocalData()
     expect(await db.assets.count()).toBe(PRESET_ICONS.length)

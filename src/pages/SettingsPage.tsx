@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import ConfirmDialog, { AlertDialog } from '../components/Dialogs'
+import RestoreBackupDialog from '../components/RestoreBackupDialog'
 import SegmentedControl from '../components/SegmentedControl'
 import { useTheme } from '../theme/ThemeProvider'
 import { useToast } from '../components/Toast'
@@ -21,7 +22,7 @@ import {
   parsePairingCode,
   validateJoinPairingCode,
 } from '../services/syncService'
-import type { BackupPayload, BackupSummary } from '../domain/backup'
+import type { RestorePreview } from '../services/backupService'
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -98,12 +99,6 @@ const IOS_INSTALL_STEPS = `1. 使用 Safari 打开本页面
 2. 点击底部「分享」按钮
 3. 向下滚动，选择「添加到主屏幕」`
 
-function formatExportedAt(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return iso
-  return d.toLocaleString('zh-CN', { hour12: false })
-}
-
 export default function SettingsPage() {
   const { toast, show } = useToast()
   const fileRef = useRef<HTMLInputElement>(null)
@@ -112,10 +107,9 @@ export default function SettingsPage() {
   const { summary: syncSummary, syncNow, enabled: syncEnabled, conflicts } = useSync()
   const [checkingUpdate, setCheckingUpdate] = useState(false)
 
-  const [busy, setBusy] = useState<'export' | 'restore' | null>(null)
-  const [pending, setPending] = useState<{ summary: BackupSummary; payload: BackupPayload } | null>(
-    null,
-  )
+  const [busy, setBusy] = useState<'export' | 'read' | 'restore' | null>(null)
+  const [pending, setPending] = useState<(RestorePreview & { file: File }) | null>(null)
+  const [expiredFile, setExpiredFile] = useState<File | null>(null)
   const [iosOpen, setIosOpen] = useState(false)
 
   const standalone = isStandalone()
@@ -139,41 +133,49 @@ export default function SettingsPage() {
     }
   }
 
-  async function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
+  function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     // 重置 input，允许连续选择同一个文件重试
     e.target.value = ''
-    if (!file) return
+    if (file && !expiredFile) void openBackupPreview(file)
+  }
 
-    setBusy('restore')
+  async function openBackupPreview(file: File) {
+    if (busy || pending) return
+    setExpiredFile(null)
+    setBusy('read')
     try {
-      const { readAndValidateBackup } = await import('../services/backupService')
-      const result = await readAndValidateBackup(file)
+      const { previewBackup } = await import('../services/backupService')
+      const result = await previewBackup(file)
       if (!result.ok) {
         show(result.error)
         return
       }
-      // 只到"摘要 + 等待确认"这一步，尚未触碰数据库
-      setPending({ summary: result.summary, payload: result.payload })
+      setPending({ ...result, file })
     } catch {
-      show('无法读取该文件')
+      show('无法读取备份或本机状态，请重试')
     } finally {
       setBusy(null)
     }
   }
 
   async function handleConfirmRestore() {
-    if (!pending) return
+    if (!pending || busy) return
     setBusy('restore')
     try {
       const { restoreFromPayload } = await import('../services/backupService')
-      await restoreFromPayload(pending.payload)
-      setPending(null)
-      show('已从备份恢复全部数据')
+      const outcome = await restoreFromPayload(pending.payload, pending.local)
+      if (outcome === 'stale') {
+        setExpiredFile(pending.file)
+        return
+      }
+      show(pending.missingImageCount
+        ? `记录已恢复，缺少 ${pending.missingImageCount} 张图片`
+        : '已从备份恢复数据')
     } catch {
-      setPending(null)
       show('恢复失败，当前数据未被改动')
     } finally {
+      setPending(null)
       setBusy(null)
     }
   }
@@ -374,10 +376,6 @@ export default function SettingsPage() {
     }
   }
 
-  const restoreSummary = pending
-    ? `备份时间：${formatExportedAt(pending.summary.exportedAt)}\n物品 ${pending.summary.itemCount} · 分类 ${pending.summary.categoryCount} · 标签 ${pending.summary.tagCount} · 资产 ${pending.summary.assetCount}`
-    : ''
-
   return (
     <div className="pt-[calc(16px+env(safe-area-inset-top))]">
       <div className="px-5">
@@ -421,7 +419,7 @@ export default function SettingsPage() {
         />
         <RowButton
           label="恢复备份"
-          hint={busy === 'restore' ? '正在解析…' : '从备份文件替换当前全部数据'}
+          hint={busy === 'read' ? '正在解析…' : busy === 'restore' ? '正在恢复…' : '从备份文件替换当前全部数据'}
           disabled={busy !== null}
           onClick={() => fileRef.current?.click()}
         />
@@ -648,16 +646,29 @@ export default function SettingsPage() {
         onChange={handleFileChange}
       />
 
-      <ConfirmDialog
-        open={pending !== null}
-        title="恢复后将替换当前数据"
-        message={restoreSummary}
-        confirmLabel="恢复"
-        cancelLabel="取消"
-        danger
-        onConfirm={handleConfirmRestore}
-        onCancel={() => setPending(null)}
-      />
+      {pending && (
+        <RestoreBackupDialog
+          summary={pending.summary}
+          missingImageCount={pending.missingImageCount}
+          paired={pending.local.paired}
+          pendingCount={pending.local.queueIds.size}
+          deleteCount={pending.local.deleteCount}
+          restoring={busy === 'restore'}
+          onConfirm={handleConfirmRestore}
+          onCancel={() => setPending(null)}
+        />
+      )}
+
+      {expiredFile && (
+        <ConfirmDialog
+          open
+          title="备份预览已过期"
+          message="本机数据或同步状态已变化，本次未恢复。请重新预览后再决定。"
+          confirmLabel="重新预览"
+          onConfirm={() => void openBackupPreview(expiredFile)}
+          onCancel={() => setExpiredFile(null)}
+        />
+      )}
 
       <AlertDialog
         open={iosOpen}

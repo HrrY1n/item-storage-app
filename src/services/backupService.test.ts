@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import JSZip from 'jszip'
-import { readAndValidateBackup, buildBackupArchive, buildBackupFileName } from './backupService'
+import { readAndValidateBackup, buildBackupArchive, buildBackupFileName, previewBackup, restoreFromPayload } from './backupService'
 import type { Snapshot } from '../db/repositories/backupRepository'
 import { db } from '../db/db'
+import { syncRepository } from '../db/repositories/syncRepository'
+import { decodeItemPayload } from '../domain/syncPayload'
 
 function makeSnapshot(): Snapshot {
   return {
@@ -210,14 +212,152 @@ describe('readAndValidateBackup：正常路径', () => {
     if (r.ok) expect(r.payload.items[0].purchaseDate).toBeNull()
   })
 
-  it('资产元数据缺失对应文件时退化为 blob=null，不整包失败', async () => {
+  it('预设图标的文件引用失效时仍使用内置资源', async () => {
     const { zip } = await buildBackupArchive(makeSnapshot())
     const raw = JSON.parse(await zip.file('data.json')!.async('string'))
     raw.assets[0].file = 'missing.png'
     zip.file('data.json', JSON.stringify(raw))
     const r = await readAndValidateBackup(await zipBytes(zip))
     expect(r.ok).toBe(true)
-    if (r.ok) expect(r.payload.assets[0].blob).toBeNull()
+    if (!r.ok) throw new Error(r.error)
+    expect(r.payload.assets[0].blob).toBeNull()
+    expect(r.missingImageCount).toBe(0)
+  })
+})
+
+describe('恢复预览：用户图片缺失时仍可由用户决定是否恢复', () => {
+  for (const kind of ['from_photo', 'ai_generated'] as const) {
+    it.each(['完整', '缺文件', '零字节', '无文件名'] as const)('%s · ' + kind, async (state) => {
+      const snap = makeSnapshot()
+      snap.assets.push({
+        ...snap.assets[0], id: 'img', kind, path: null, mime: 'image/png',
+        blob: state === '无文件名' ? null : new Blob(['sample']),
+      })
+      snap.items[0].photoAssetIds = ['img']
+      const { zip } = await buildBackupArchive(snap)
+      if (state === '缺文件') zip.remove('assets/img.png')
+      if (state === '零字节') zip.file('assets/img.png', new Uint8Array(0))
+      const result = await readAndValidateBackup(await zipBytes(zip))
+      if (!result.ok) throw new Error(result.error)
+      expect(result.missingImageCount).toBe(state === '完整' ? 0 : 1)
+      expect(result.payload.items).toHaveLength(1)
+      expect(result.payload.items[0].photoAssetIds).toEqual(['img'])
+      const image = result.payload.assets.find(asset => asset.id === 'img')
+      expect(image).toBeDefined()
+      if (state === '完整') expect(await image?.blob?.text()).toBe('sample')
+      if (state === '缺文件' || state === '无文件名') expect(image?.blob).toBeNull()
+    })
+  }
+
+  it('只有图片引用时按 ID 去重，封面和相册可共用图片', async () => {
+    const snap = makeSnapshot()
+    snap.items[0].iconAssetId = 'lost-cover'
+    snap.items[0].sourceType = 'from_photo'
+    snap.items[0].photoAssetIds = ['lost-cover', 'lost-photo']
+    snap.items.push({ ...snap.items[0], id: 'second' })
+    const { zip } = await buildBackupArchive(snap)
+    const result = await readAndValidateBackup(await zipBytes(zip))
+    if (!result.ok) throw new Error(result.error)
+    expect(result.missingImageCount).toBe(2)
+  })
+
+  it('旧备份中的内置图标和有独立路径的图标不要求附加二进制文件', async () => {
+    const snap = makeSnapshot()
+    snap.assets.push({ ...snap.assets[0], id: 'old', kind: 'from_photo', path: '/assets/old.png' })
+    snap.items.push({ ...snap.items[0], id: 'second', iconAssetId: 'old', sourceType: 'from_photo' })
+    const { zip, manifest } = await buildBackupArchive(snap)
+    zip.file('manifest.json', JSON.stringify({ ...manifest, schemaVersion: 1 }))
+    const result = await readAndValidateBackup(await zipBytes(zip))
+    if (!result.ok) throw new Error(result.error)
+    expect(result.missingImageCount).toBe(0)
+  })
+
+  it('恢复前按解析结果计数，不照搬过时的清单数字', async () => {
+    const { zip, manifest } = await buildBackupArchive(makeSnapshot())
+    zip.file('manifest.json', JSON.stringify({
+      ...manifest, itemCount: 99, categoryCount: 88, tagCount: 0, assetCount: 77,
+    }))
+    const result = await readAndValidateBackup(await zipBytes(zip))
+    if (!result.ok) throw new Error(result.error)
+    expect(result.summary).toEqual({
+      exportedAt: manifest.exportedAt, itemCount: 1, categoryCount: 1, tagCount: 1, assetCount: 1,
+    })
+  })
+
+  it('预览排除已删除的物品和分类、日历及历史容器，保留完整备份记录', async () => {
+    const snap = makeSnapshot()
+    const deletedAt = '2026-01-30T00:00:00.000Z'
+    snap.items.push(
+      { ...snap.items[0], id: 'deleted', deletedAt },
+      { ...snap.items[0], id: 'box', recordKind: 'container' },
+      { ...snap.items[0], id: 'event', recordKind: 'calendarEvent', scheduledOn: '2026-02-01' },
+    )
+    snap.categories.push({ ...snap.categories[0], id: 'removed', deletedAt })
+    const { zip, manifest } = await buildBackupArchive(snap)
+    expect(manifest).toMatchObject({ itemCount: 2, categoryCount: 2 })
+    const result = await readAndValidateBackup(await zipBytes(zip))
+    if (!result.ok) throw new Error(result.error)
+    expect(result.summary).toMatchObject({ itemCount: 1, categoryCount: 1 })
+    expect(result.payload.items).toEqual(snap.items)
+    expect(result.payload.categories).toEqual(snap.categories)
+  })
+
+  it('旧同步记录缺少来源时，仍能发现只有引用的用户封面', async () => {
+    const snap = makeSnapshot()
+    const item = decodeItemPayload('legacy', { name: '旧物品', iconAssetId: '01HNZX8JGFACFA36RBXDHEQN6E' })
+    if (!item) throw new Error('样本无效')
+    expect(item.sourceType).toBe('preset')
+    snap.items.push(item)
+    const { zip } = await buildBackupArchive(snap)
+    const result = await readAndValidateBackup(await zipBytes(zip))
+    if (!result.ok) throw new Error(result.error)
+    expect(result.missingImageCount).toBe(1)
+  })
+
+  it('没有元数据的内置封面和相册图标不计为缺图，兼容旧预设', async () => {
+    const snap = makeSnapshot()
+    snap.assets = []
+    snap.items[0].iconAssetId = 'preset-other'
+    snap.items[0].sourceType = 'from_photo'
+    snap.items[0].photoAssetIds = ['preset-laptop']
+    snap.items.push({ ...snap.items[0], id: 'legacy', iconAssetId: 'preset-retired', sourceType: 'preset' })
+    const { zip } = await buildBackupArchive(snap)
+    const result = await readAndValidateBackup(await zipBytes(zip))
+    if (!result.ok) throw new Error(result.error)
+    expect(result.missingImageCount).toBe(0)
+  })
+
+  it('仅预览时保留原记录、队列和会话，确认后恢复有文件的图片及其他记录', async () => {
+    const snap = makeSnapshot()
+    const localItem = { ...snap.items[0], id: 'local-only' }
+    await db.items.add(localItem)
+    await syncRepository.setState({ enabled: true, deviceId: 'test-device' })
+    await syncRepository.enqueue('item', localItem.id)
+    const queue = await syncRepository.listQueue()
+    const session = await syncRepository.getState()
+    expect(queue).toHaveLength(1)
+    expect(session?.enabled).toBe(true)
+    snap.assets.push(
+      { ...snap.assets[0], id: 'present', kind: 'from_photo', path: null, mime: 'image/png', blob: new Blob(['image']) },
+      { ...snap.assets[0], id: 'lost', kind: 'ai_generated', path: '   ' },
+    )
+    snap.items[0].photoAssetIds = ['lost', 'present']
+    snap.items[0].iconAssetId = 'lost'
+    snap.items[0].sourceType = 'ai_generated'
+    const { zip } = await buildBackupArchive(snap)
+    const result = await previewBackup(await zipBytes(zip))
+    if (!result.ok) throw new Error(result.error)
+    expect(result.missingImageCount).toBe(1)
+    expect(await db.items.toArray()).toEqual([localItem])
+    expect(await syncRepository.listQueue()).toEqual(queue)
+    expect(await syncRepository.getState()).toEqual(session)
+
+    expect(await restoreFromPayload(result.payload, result.local)).toBe('restored')
+    expect(await db.items.toArray()).toEqual(snap.items)
+    expect(await (await db.assets.get('present'))?.blob?.text()).toBe('image')
+    expect((await db.assets.get('lost'))?.blob).toBeNull()
+    expect(await syncRepository.pendingCount()).toBe(0)
+    expect((await syncRepository.getState())?.enabled).toBe(false)
   })
 })
 

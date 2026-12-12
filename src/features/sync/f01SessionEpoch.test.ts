@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { db } from '../../db/db'
+import { readRestoreState } from '../../db/repositories/backupRepository'
 import { itemRepository } from '../../db/repositories/itemRepository'
 import { syncRepository } from '../../db/repositories/syncRepository'
 import { encodeItemPayload } from '../../domain/syncPayload'
@@ -191,7 +192,7 @@ describe('F01 持久化同步会话代次', () => {
     const running = engine.run()
     await gate.started
 
-    await restoreFromPayload(makePayload(makeItem(oldItem.id, 'restored-new')))
+    await restoreFromPayload(makePayload(makeItem(oldItem.id, 'restored-new')), await readRestoreState())
     gate.release()
     await running
 
@@ -238,7 +239,7 @@ describe('F01 持久化同步会话代次', () => {
     const running = engine.run()
     await gate.started
 
-    await restoreFromPayload(makePayload(makeItem('new-item', 'restored-data')))
+    await restoreFromPayload(makePayload(makeItem('new-item', 'restored-data')), await readRestoreState())
     await commitJoin({ v: 1, secret: NEW_SECRET, keyId: 'new-key' }, 'local')
 
     gate.release()
@@ -270,7 +271,7 @@ describe('F01 持久化同步会话代次', () => {
     const runningB = engineB.run()
     await Promise.all([gateA.started, gateB.started])
 
-    await restoreFromPayload(makePayload(makeItem(oldItem.id, 'restored-new')))
+    await restoreFromPayload(makePayload(makeItem(oldItem.id, 'restored-new')), await readRestoreState())
     gateA.release()
     gateB.release()
     await Promise.all([runningA, runningB])
@@ -340,7 +341,7 @@ describe('F01 持久化同步会话代次', () => {
     db.syncState.hook('updating', fail)
     try {
       await expect(
-        restoreFromPayload(makePayload(makeItem('atomic-item', 'new-data'))),
+        restoreFromPayload(makePayload(makeItem('atomic-item', 'new-data')), await readRestoreState()),
       ).rejects.toThrow('injected sync-state write failure')
     } finally {
       db.syncState.hook('creating').unsubscribe(fail)

@@ -85,6 +85,13 @@ Boot 通过 `initializeLocalData` 检查本机完成标记；已完成且应用�
 - React 同步摘要监听本地 `sessionEpoch`；关闭、备份恢复或重新配对后自动刷新，不依赖额外的引擎事件或整页刷新。
 - F01 已发送到 Worker 的旧写入无法被本地 session epoch 撤销，这是已知残余风险。
 
+### ZIP 恢复确认
+
+- `previewBackup` 先校验文件，按实际记录统计数量和缺图。随后在同一个只读事务内读取本机恢复标记、会话代次、启用和配对状态、拉取游标、完整队列 ID 集及删除指令数。预览只保存在内存中，不含凭据。取消不写库。
+- `restoreFromPayload` 必须接收用户确认时看到的那次预览状态。恢复写事务在清表前重新核对。即使条数相同，编辑同一物品也会更换队列 ID。发现变化就返回 `stale`，保留现状，等待用户重新预览和确认。
+- 每次恢复都在同一事务内生成新的 `appMeta.localRestoreId`，失败时随数据回滚。标记缺省为 `null`，不随 ZIP 导入或导出。即使设备从未配对且队列为空，另一个窗口的旧预览也会失效，无需创建同步会话。
+- 未配对设备也有本地队列，允许主动替换。ZIP 保留物品和分类的软删除记录，但不保存队列中的独立删除指令（`op === 'delete'`）。已配对时应先完成同步并保存恢复码。放弃未上传的删除后，重连可能再次拉回旧标签。恢复不会向其他空间重放旧队列。
+
 ## 5. 如何改动数据字段
 
 ### 本地持久化字段
@@ -104,7 +111,7 @@ Boot 通过 `initializeLocalData` 检查本机完成标记；已完成且应用�
 
 更新 `src/domain/backup.ts` 的 schema 常量、manifest/data 校验、旧版本迁移和 `backup*.test.ts`；只有在导入校验成功且用户确认后才调用 restore 写库。循环分类必须在校验阶段拒绝，不能让 restore 先清空再失败。
 
-备份编排模块与 JSZip 都按用户操作加载；设置页先显示忙碌状态再加载模块，原有失败提示和确认步骤不变。构建的离线预缓存包含这些动态模块。常用页面和物品面板继续直接加载，保留首次动画和更新后的位置恢复。
+备份编排模块与 JSZip 都按用户操作加载，设置页先显示忙碌状态再加载模块。构建的离线预缓存包含这些动态模块。常用页面和物品面板继续直接加载，保留首次动画和更新后的位置恢复。
 
 ### 同步字段
 
@@ -125,6 +132,8 @@ node scripts/verify-form-state.mjs
 npm run browser:stop -- --port=9222
 ```
 
+恢复回归可运行 `npm test -- src/db/repositories/backupRepository.test.ts src/services/backupService.test.ts src/features/sync/backupRejoinRebound.test.ts`。启动本地 Vite 后，上面的 `verify-form-state.mjs` 用合成 ZIP 验证过期拦截、重新确认、取消、防重、失败回滚和短屏布局。可用 `DEV_BASE`、`EDGE_TEST_PORT` 和 `VERIFY_OUTPUT` 指定本机地址、隔离端口和截图目录。
+
 同步重点测试：`src/features/sync/*test.ts`、`worker/protocolContract.test.ts`、`worker/workerPushAssembly.test.ts`。后者用真 `node:sqlite` 适配器验证 D1 batch、tag 唯一索引和分类 trigger，不连接真实 D1。浏览器测试禁止使用用户 Edge profile、导入浏览器数据或 `taskkill /IM msedge.exe`。
 
 ## 7. 常见故障的安全诊断
@@ -135,7 +144,7 @@ npm run browser:stop -- --port=9222
 | push 后数据仍待同步 | 服务端 HTTP 状态、`acceptedQueueIds`/ignored reason | 只有明确终态才出队；损坏 200 必须保留队列 |
 | 游标不动 | `lastPulledRevision`、pull page revision/order | 不手工推进游标；修复服务端页面后重试 |
 | 分类冲突 | 设置页“最近的覆盖记录”中的 `category-cycle` | 客户端使用 Worker 返回的权威分类快照，不静默改写历史环 |
-| 恢复失败 | `readAndValidateBackup` 返回错误，恢复前快照 | 校验失败不写库；需要先导出当前 ZIP 再排查 |
+| 恢复失败或预览过期 | 文件校验结果、恢复标记、会话、游标和队列是否变化 | 校验失败和过期均不写库。重新预览并核对待同步删除，导出 ZIP 无法保留这些指令 |
 
 诊断日志不得包含恢复码、Bearer secret、真实用户数据或完整 payload。生产 D1 迁移只按 `worker/migrations/*.sql` 顺序执行，验证前不要在真实库尝试破坏性 SQL。
 
