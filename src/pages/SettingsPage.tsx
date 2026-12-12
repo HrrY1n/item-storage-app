@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import ConfirmDialog, { AlertDialog } from '../components/Dialogs'
+import JoinSyncDialog from '../components/JoinSyncDialog'
 import RestoreBackupDialog from '../components/RestoreBackupDialog'
 import SegmentedControl from '../components/SegmentedControl'
 import { useTheme } from '../theme/ThemeProvider'
@@ -10,7 +11,7 @@ import { APP_VERSION } from '../appInfo'
 import { PRESET_ICONS } from '../data/icons'
 import { isStandalone } from '../services/pwa'
 import { isIosApp } from '../services/apiClient'
-import { usePwaUpdate } from '../features/pwa/PwaUpdateContext'
+import { usePwaUpdate, useUpdateGuard } from '../features/pwa/PwaUpdateContext'
 import { useSync } from '../features/sync/SyncContext'
 import { syncSummaryToMessage } from '../features/sync/syncPolicy'
 import { syncRepository } from '../db/repositories/syncRepository'
@@ -20,6 +21,7 @@ import {
   currentPairingCode,
   hasSyncSpace,
   parsePairingCode,
+  type PairingPayload,
   validateJoinPairingCode,
 } from '../services/syncService'
 import type { RestorePreview } from '../services/backupService'
@@ -198,9 +200,23 @@ export default function SettingsPage() {
   /** 刚创建完同步空间 → 强制展示一次恢复码并给出保存提醒 */
   const [justCreatedRecovery, setJustCreatedRecovery] = useState(false)
   const [codeInput, setCodeInput] = useState('')
-  /** 加入时的抉择：云端已有数据 */
-  const [joinConflict, setJoinConflict] = useState<number | null>(null)
-  const [pendingJoin, setPendingJoin] = useState<{ secret: string; keyId: string } | null>(null)
+  const validating = useRef(false)
+  const pageGeneration = useRef(0)
+  useLayoutEffect(() => () => {
+    // 历史返回或原生导航可能先于云端核对完成。卸载时立即撤销尚未提交的选择。
+    pageGeneration.current += 1
+  }, [])
+  const [pendingJoin, setPendingJoin] = useState<{
+    payload: PairingPayload
+    recordCount: number
+    error?: string
+  } | null>(null)
+
+  useUpdateGuard(
+    codeInput.length > 0 || busySync || pendingJoin !== null || recoveryVisible ||
+      busy !== null || pending !== null || expiredFile !== null,
+    'settings-data',
+  )
 
   const online = typeof navigator === 'undefined' ? true : navigator.onLine !== false
 
@@ -271,6 +287,8 @@ export default function SettingsPage() {
    *   若这里就同步，会把本机数据推上去污染未确认的状态。
    */
   const handleJoin = async () => {
+    if (validating.current || pendingJoin || busySync || busy) return
+    validating.current = true
     setBusySync(true)
     try {
       const payload = parsePairingCode(codeInput.trim())
@@ -293,58 +311,62 @@ export default function SettingsPage() {
         return
       }
       // 校验通过 → 暂存待确认的方向（仍未启用同步）
-      setPendingJoin({ secret: payload.secret, keyId: payload.keyId })
+      setPendingJoin({ payload, recordCount: result.recordCount })
       setCodeInput('')
-      if (result.recordCount > 0) {
-        setJoinConflict(result.recordCount)
-      } else {
-        setJoinConflict(0)
+    } catch {
+      show('暂时无法验证恢复码，请稍后重试')
+    } finally {
+      validating.current = false
+      setBusySync(false)
+    }
+  }
+
+  // 只有用户明确选择方向才提交。配对事务失败前可重试，提交后只能重试同步。
+  const handleJoinChoice = async (direction: 'cloud' | 'local'): Promise<boolean> => {
+    if (!pendingJoin) return false
+    const generation = pageGeneration.current
+    const { payload, recordCount } = pendingJoin
+    try {
+      if (direction === 'cloud') {
+        if (recordCount === 0) return false
+        const latest = await validateJoinPairingCode(payload)
+        if (generation !== pageGeneration.current) return false
+        if (!latest.ok) {
+          setPendingJoin({ payload, recordCount, error: '无法核对云端记录，未清空本机。请稍后重试。' })
+          return false
+        }
+        if (latest.recordCount !== recordCount) {
+          setPendingJoin({ payload, recordCount: latest.recordCount, error: '云端记录数已变化，未清空本机。请重新选择。' })
+          return false
+        }
       }
-    } finally {
-      setBusySync(false)
+      await commitJoin(payload, direction)
+    } catch {
+      setPendingJoin({ payload, recordCount, error: '连接失败，本机数据未改变。请重试或取消。' })
+      return false
     }
+
+    setRecoveryVisible(false)
+    setJustCreatedRecovery(false)
+    const outcome = await syncNow().catch(() => null)
+    setPendingJoin(null)
+    if (outcome?.ok) {
+      show(direction === 'cloud' ? '已用云端数据恢复此设备' : '已启用同步，数据已同步')
+    } else {
+      show(direction === 'cloud'
+        ? '已连接，本机原记录已清空。下载未完成，请点「立即同步」重试。'
+        : '已连接，同步未完成。请点「立即同步」重试。', 5000)
+    }
+    return true
   }
 
-  /**
-   * 入口 B 步骤 2a：**用云端数据恢复此设备**（换手机的主路径）。
-   *
-   * 清空本地业务数据后从云端完整拉取。真实场景主要是"新手机 / 数据被清后
-   * 重新连回既有云端数据"，因此这是**推荐项**，UI 上也排在首位。
-   */
-  const handleJoinUseCloud = async () => {
-    if (pendingJoin === null) return
-    setBusySync(true)
+  const handleCopyCode = async () => {
+    if (!pairingCode) return
     try {
-      await commitJoin({ v: 1, secret: pendingJoin.secret, keyId: pendingJoin.keyId }, 'cloud')
-      setJoinConflict(null)
-      setPendingJoin(null)
-      setRecoveryVisible(false)
-      setJustCreatedRecovery(false)
-      const outcome = await syncNow()
-      if (outcome.ok) show('已用云端数据恢复此设备')
-      else show('已连接云端，但数据恢复同步失败，请稍后重试')
+      await navigator.clipboard.writeText(pairingCode)
+      show('恢复码已复制')
     } catch {
-      show('连接云端失败，请稍后重试')
-    } finally {
-      setBusySync(false)
-    }
-  }
-
-  /** 入口 B 步骤 2b：用户选择「以本机为准」→ 本地全量推上云 */
-  const handleJoinUseLocal = async () => {
-    if (pendingJoin === null) return
-    setBusySync(true)
-    try {
-      await commitJoin({ v: 1, secret: pendingJoin.secret, keyId: pendingJoin.keyId }, 'local')
-      setJoinConflict(null)
-      setPendingJoin(null)
-      const outcome = await syncNow()
-      if (outcome.ok) show('已启用同步，数据已同步')
-      else show('已启用同步，但首次同步失败，待同步数据已保留')
-    } catch {
-      show('连接云端失败，请稍后重试')
-    } finally {
-      setBusySync(false)
+      show('无法自动复制，请选中恢复码手动复制', 3500)
     }
   }
 
@@ -352,7 +374,6 @@ export default function SettingsPage() {
   const handleDisableSync = async () => {
     await syncRepository.disable()
     setPairingCode(null)
-    setJoinConflict(null)
     setPendingJoin(null)
     show('已关闭同步，本地数据不受影响')
   }
@@ -414,13 +435,13 @@ export default function SettingsPage() {
         <RowButton
           label="导出备份"
           hint={busy === 'export' ? '正在生成…' : '生成完整备份文件（ZIP）'}
-          disabled={busy !== null}
+          disabled={busy !== null || busySync}
           onClick={handleExport}
         />
         <RowButton
           label="恢复备份"
           hint={busy === 'read' ? '正在解析…' : busy === 'restore' ? '正在恢复…' : '从备份文件替换当前全部数据'}
-          disabled={busy !== null}
+          disabled={busy !== null || busySync}
           onClick={() => fileRef.current?.click()}
         />
       </Group>
@@ -433,6 +454,9 @@ export default function SettingsPage() {
 
       {/*──────── 云端同步（Phase 3B / 3B.1）────────*/}
       <Group title="云端同步">
+        <p className="bg-accent-soft px-4 py-3 text-secondary leading-relaxed text-ink-primary">
+          <strong>照片和贴纸文件只保存在本机。</strong>云端仅同步引用，换机请用 ZIP 备份迁移文件。
+        </p>
         {syncSummary === null || syncSummary.kind === 'disabled' ? (
           <>
             <div className="px-4 pb-3 pt-3 text-caption leading-relaxed text-ink-tertiary">
@@ -443,7 +467,7 @@ export default function SettingsPage() {
               label="开启云端同步"
               hint="在本机开启同步，并生成恢复码"
               onClick={() => void handleCreateSpace()}
-              disabled={busySync || !online}
+              disabled={busySync || busy !== null || !online}
             />
             <div className="px-4 py-3">
               <p className="mb-2 text-caption text-ink-tertiary">
@@ -452,6 +476,9 @@ export default function SettingsPage() {
               <div className="field-shell flex gap-2 rounded-lg border border-line px-3 py-2 focus-within:border-accent">
                 <input
                   type="text"
+                  autoComplete="off"
+                  spellCheck={false}
+                  disabled={busySync}
                   value={codeInput}
                   onChange={(e: ChangeEvent<HTMLInputElement>) => setCodeInput(e.target.value)}
                   placeholder="粘贴恢复码"
@@ -460,7 +487,7 @@ export default function SettingsPage() {
                 <button
                   type="button"
                   onClick={() => void handleJoin()}
-                  disabled={busySync || codeInput.trim() === ''}
+                  disabled={busySync || busy !== null || codeInput.trim() === ''}
                   className="shrink-0 rounded-md px-2 py-1 text-body text-accent disabled:opacity-40"
                 >
                   连接
@@ -505,16 +532,13 @@ export default function SettingsPage() {
                   换手机、或本机数据被清除后，用这段恢复码重新连接云端数据。
                 </p>
                 <div className="flex items-start gap-2">
-                  <p className="min-w-0 flex-1 break-all rounded-lg bg-sunken px-3 py-2 text-caption text-ink-secondary">
+                  <p className="min-w-0 flex-1 select-text break-all rounded-lg bg-surface-sunken px-3 py-2 text-caption text-ink-secondary">
                     {pairingCode}
                   </p>
                   <button
                     type="button"
-                    onClick={() => {
-                      if (pairingCode === null) return
-                      void navigator.clipboard?.writeText(pairingCode)
-                      show('恢复码已复制')
-                    }}
+                    disabled={!pairingCode}
+                    onClick={() => void handleCopyCode()}
                     className="shrink-0 rounded-md px-2 py-1 text-body text-accent"
                   >
                     复制
@@ -561,20 +585,12 @@ export default function SettingsPage() {
         )}
       </Group>
 
-      {/* 加入时云端已有数据 → 显式二选一，绝不自动合并 */}
-      {joinConflict !== null && pendingJoin !== null && (
-        <ConfirmDialog
-          open
-          title={joinConflict > 0 ? '云端已有数据' : '如何同步数据？'}
-          message={
-            joinConflict > 0
-              ? `云端已有 ${joinConflict} 条记录。\n\n「使用云端数据恢复此设备」会**清空本机**的物品/分类/标签，再从云端完整下载 —— 适合换手机或本机数据丢失后恢复。若本机有未备份的改动，请先导出 ZIP 备份。\n\n「以本机数据为准」会把本机数据全量上传；云端独有的记录会保留。`
-              : '「使用云端数据恢复此设备」会清空本机的物品/分类/标签，再从云端完整下载（云端目前为空，因此本机数据会被清掉）。\n「以本机数据为准」会把本机数据全量上传。'
-          }
-          confirmLabel="使用云端数据恢复此设备"
-          cancelLabel="以本机数据为准"
-          onConfirm={() => void handleJoinUseCloud()}
-          onCancel={() => void handleJoinUseLocal()}
+      {pendingJoin && (
+        <JoinSyncDialog
+          recordCount={pendingJoin.recordCount}
+          error={pendingJoin.error}
+          onCancel={() => setPendingJoin(null)}
+          onChoose={handleJoinChoice}
         />
       )}
 

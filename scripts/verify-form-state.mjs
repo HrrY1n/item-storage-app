@@ -1,6 +1,7 @@
 // Project-local Edge :9222 and Vite :5173. Disposable fixtures only; all API requests are intercepted.
 import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
+import { checkUpdateGuard, verifyJoin } from './sync-join-cases.mjs'
 const BASE = process.env.DEV_BASE ?? 'http://127.0.0.1:5173', CDP = `http://127.0.0.1:${process.env.EDGE_TEST_PORT ?? '9222'}`
 const OUT = process.env.VERIFY_OUTPUT ?? '.tmp/form-state-verification'
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -86,7 +87,7 @@ async function test(label, fn) {
     await writeFile(OUT + '/results-progress.json', JSON.stringify({observations, exceptions, interceptedApiPaths:requests}, null, 2))
     console.log(JSON.stringify({ label, ...result }))
   } catch (error) {
-    await page?.shot('failure').catch(() => {})
+    if (!page?.sensitive) await page?.shot('failure').catch(() => {})
     throw error
   } finally {
     page?.ws.close()
@@ -179,6 +180,7 @@ async function chooseBackup(page, variant = 'original') {
     input.dispatchEvent(new Event('change', {bubbles:true}))
   })()`)
   await page.wait(`!!${preview}`, 'restore confirmation')
+  await checkUpdateGuard(page, true)
   const text = await page.ev(`${preview}.innerText`)
   for (const part of ['备份于', '物品 1', '分类', '标签', '替换本机数据', '关闭同步', '清空待同步队列', '删除指令']) {
     assert(text.includes(part), 'Missing warning: ' + part)
@@ -248,6 +250,7 @@ const holdRestore = page => page.ev(`(async () => {
 })()`)
 
 try {
+  await verifyJoin({ test, seed, escapeDialog })
   await test('stale preview rejects replaced queue IDs and a write while waiting for the transaction', async page => {
     await offline(page)
     await page.nav('/settings')
@@ -270,6 +273,7 @@ try {
     assert.equal(edit.epoch, before.epoch)
     await page.click('恢复', 'dialog button')
     await page.wait(`!${preview} && ${expired}?.innerText.includes('本次未恢复')`, 'stale edit blocked')
+    await checkUpdateGuard(page, true)
     assert.deepEqual(await restoreState(page), edit)
     await page.ev(`Promise.all(${expired}.getAnimations({subtree:true}).map(animation => animation.finished)).then(() => true)`)
     await page.shot('restore-preview-expired')
@@ -315,6 +319,7 @@ try {
     await checkPreviewLayout(page, 568, 246, 'restore-preview-landscape')
     await page.click('取消', 'dialog button')
     await page.wait(`!${preview}`, 'cancelled preview')
+    await checkUpdateGuard(page, false)
     assert.equal(await page.ev('window.restoreCalls'), 0)
     assert.deepEqual(await restoreState(page), before)
     await chooseBackup(page, 'missing')
@@ -324,6 +329,7 @@ try {
       confirm.click()
     })()`)
     await page.wait(`window.restoreCalls === 1 && ${preview}?.innerText.includes('正在恢复…')`, 'single pending restore')
+    await checkUpdateGuard(page, true)
     assert.equal(await page.ev(`${preview}.querySelectorAll('button:disabled').length`), 2)
     await tapButtons(page, 1, 1, 0)
     await page.ev(`${preview}.querySelector('.dialog-scrim').click()`)
