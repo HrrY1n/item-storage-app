@@ -10,14 +10,14 @@ export default function WarrantyInput({ purchaseDate, value, onChange }: {
 }) {
   const monthsId = useId()
   const expiresAt = warrantyDate(purchaseDate, value)
-  const chipClass = (selected: boolean) => `flex min-h-11 items-center justify-center rounded-control border px-2 text-secondary transition-colors ${selected ? 'border-accent-line bg-accent-soft font-medium text-accent' : 'border-line bg-surface-sunken text-ink-secondary'}`
+  const chipClass = 'choice-chip min-h-11 rounded-control px-2 text-secondary'
   return <div data-warranty-input>
     <p className="mb-2 text-label text-ink-tertiary">保修期</p>
     <div className="grid grid-cols-3 gap-2" role="group" aria-label="保修月数">
       {WARRANTY_MONTH_OPTIONS.map(months => <button key={months} type="button" aria-pressed={value.kind === 'months' && value.months === months}
-        onClick={() => onChange({ kind: 'months', months })} className={chipClass(value.kind === 'months' && value.months === months)}>{months} 个月</button>)}
-      <button type="button" aria-pressed={value.kind === 'custom'} onClick={() => { if (value.kind !== 'custom') onChange({ kind: 'custom', months: '' }) }} className={chipClass(value.kind === 'custom')}>自定义</button>
-      <button type="button" aria-pressed={value.kind === 'none'} onClick={() => onChange({ kind: 'none' })} className={chipClass(value.kind === 'none')}>不适用</button>
+        onClick={() => onChange({ kind: 'months', months })} className={chipClass}>{months} 个月</button>)}
+      <button type="button" aria-pressed={value.kind === 'custom'} onClick={() => { if (value.kind !== 'custom') onChange({ kind: 'custom', months: '' }) }} className={chipClass}>自定义</button>
+      <button type="button" aria-pressed={value.kind === 'none'} onClick={() => onChange({ kind: 'none' })} className={chipClass}>不适用</button>
     </div>
     {value.kind === 'custom' && <div className="mt-3 flex items-center gap-2">
       <label htmlFor={monthsId} className="shrink-0 text-caption text-ink-secondary">保修月数</label>

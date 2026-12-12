@@ -36,9 +36,9 @@ export default function IconGrid({
         const content = (
           <>
             <span
-              className={`relative block aspect-square w-full overflow-hidden rounded-card border transition-[border-color,transform] duration-150 ease-out-quint ${
-                selected ? 'border-accent' : 'border-line'
-              } ${interactive ? 'group-active:scale-[0.95]' : ''}`}
+              className={`relative block aspect-square w-full overflow-hidden rounded-card border transition-[border-color,scale] duration-150 ease-out-quint ${
+                selected ? 'border-accent-line' : 'border-line'
+              } ${interactive ? 'motion-safe:group-active:scale-[0.97] motion-reduce:group-active:brightness-90' : ''}`}
             >
               <img
                 src={icon.path}
@@ -80,7 +80,7 @@ export default function IconGrid({
             type="button"
             onClick={() => onPick?.(id)}
             aria-pressed={selected}
-            className="group flex flex-col items-center gap-1.5"
+            className="group flex flex-col items-center gap-1.5 rounded-card"
           >
             {content}
           </button>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { filterAndSortItems } from './viewModels'
+import { filterAndSortItems, frequentTags, itemsWithTag } from './viewModels'
 import { makeItem } from '../../test/fixtures'
 import type { Category, Tag } from '../../domain/types'
 
@@ -29,6 +29,23 @@ describe('filterAndSortItems：状态筛选 / 搜索 / 排序', () => {
   const run = (q: Parameters<typeof filterAndSortItems>[4]) =>
     filterAndSortItems(items, categories, links, tags, { today: '2026-10-05', ...q })
   const ids = (list: ReturnType<typeof run>) => list.map((i) => i.id)
+
+  it('常用标签只推荐点开后能找到活跃物品的标签，并按物品数排序', () => {
+    const inventory = [
+      ...items,
+      makeItem({ id: 'removed', deletedAt: '2026-05-05' }),
+      makeItem({ id: 'event', recordKind: 'calendarEvent' }),
+    ]
+    const relations = [
+      ...links, { itemId: 'i2', tagId: 't2' },
+      { itemId: 'removed', tagId: 't3' }, { itemId: 'event', tagId: 't3' },
+    ]
+    const candidates = [...tags, { ...tags[0], id: 't3', name: '备用' }, { ...tags[0], id: 't4', name: '未使用' }]
+    expect(frequentTags(inventory, relations, candidates, 8)).toEqual([tags[1], tags[0]])
+    expect(frequentTags([], relations, candidates, 8)).toEqual([])
+    expect(itemsWithTag(inventory, relations, 't3')).toEqual([])
+    expect(ids(itemsWithTag(inventory, relations, 't2'))).toEqual(['i2', 'i3'])
+  })
 
   it('按生命周期筛选：持有 / 心愿 / 处置互不串台', () => {
     // 默认排序是「最近添加」（createdAt 降序）
@@ -63,6 +80,23 @@ describe('filterAndSortItems：状态筛选 / 搜索 / 排序', () => {
     expect(ids(run({ status: 'wishlist', query: '工学椅' }))).toEqual(['w1'])
     expect(ids(run({ status: 'wishlist', query: '人体' }))).toEqual(['w1'])
     expect(ids(run({ status: 'disposed', query: '尼康' }))).toEqual([])
+  })
+
+  it('列表同样搜索上级分类、标签、位置和备注，保留状态、分类和用户排序', () => {
+    const inventory = [
+      { ...items[0], note: '白色保护套', containerPath: '客厅/柜子' },
+      { ...items[1], name: '白色保护套' },
+      { ...items[3], note: '白色保护套' },
+      { ...items[0], id: 'removed', deletedAt: '2026-04-03', note: '白色保护套' },
+    ]
+    const find = (query: string, extra: Partial<Parameters<typeof filterAndSortItems>[4]> = {}) =>
+      ids(filterAndSortItems(inventory, categories, links, tags, { status: 'owned', query, ...extra }))
+    expect(find('数码 ＩＰＨＯＮＥ１５ #常用 柜子 白色')).toEqual(['i1'])
+    expect(find('白色保护套')).toEqual(['i2', 'i1'])
+    expect(find('白色保护套', { sort: 'cost' })).toEqual(['i1', 'i2'])
+    expect(find('白色保护套', { categoryId: 'c-digi' })).toEqual(['i1'])
+    expect(find('白色保护套', { status: 'wishlist' })).toEqual(['w1'])
+    expect(find('   ')).toEqual(['i2', 'i1'])
   })
 
   it('分类筛选包含子分类', () => {

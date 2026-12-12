@@ -93,7 +93,11 @@ export default function ItemMediaEditor({ iconAssetId, onCover, iconUrl, categor
       <button type="button" ref={coverTrigger} disabled={busy} onClick={() => setExpanded(!expanded)} className="form-cover" aria-label="更换物品图标" aria-expanded={expanded} aria-controls={chooserId}>
         <img src={iconUrl} alt="" className="h-full w-full object-contain" draggable={false} />
         <span className="sr-only">{presetIconOfAssetId(iconAssetId)?.label ?? '自定义图片'}，点击本行更换图标</span>
-        <span className="form-cover-edit" aria-hidden>✎</span>
+        <span className="form-cover-edit" aria-hidden>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M4 16 16.5 3.5a2.8 2.8 0 0 1 4 4L8 20l-5 1 1-5ZM14 6l4 4"/>
+          </svg>
+        </span>
       </button>
       <div className="form-identity-fields">{children}</div>
       {variant === 'detail' && <div className="mt-2 flex gap-2">
@@ -124,7 +128,8 @@ export default function ItemMediaEditor({ iconAssetId, onCover, iconUrl, categor
       </div>}
     </section>}
     <div className="media-actions" aria-label="物品图片操作">
-      <button type="button" data-ai-entry onClick={onRecognize}><span aria-hidden>✦</span>AI 自动识别</button>
+      <button type="button" data-ai-entry onClick={onRecognize}>
+        <svg aria-hidden viewBox="0 0 24 24"><path d="m10 4 2.2 6.8L19 13l-6.8 2.2L10 22l-2.2-6.8L1 13l6.8-2.2L10 4ZM19 2v6m-3-3h6"/></svg>AI 自动识别</button>
       <button type="button" disabled={busy || photoAssetIds.length >= MAX_ITEM_PHOTOS} onClick={() => void pick('attach')}>
         <svg aria-hidden viewBox="0 0 24 24"><path d="M4 6h4l1.5-2h5l1.5 2h4a1 1 0 0 1 1 1v12H3V7z"/><circle cx="12" cy="12" r="4"/></svg>添加照片</button>
       <button type="button" disabled={busy} onClick={() => void pick('sticker')}>

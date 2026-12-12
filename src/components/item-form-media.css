@@ -4,7 +4,8 @@
   align-items: center;
   gap: 14px;
   padding: 14px;
-  border: 1px solid var(--color-hero-line);
+  border: 1px solid var(--color-line);
+  background: linear-gradient(122deg,var(--form-top),var(--form-bottom));
   border-radius: 22px;
 }
 .form-identity-fields { flex: 1; min-width: 0; }
@@ -13,10 +14,10 @@
   flex: none;
   width: 64px;
   height: 64px;
-  border: 1px solid var(--color-hero-line);
+  border: 0;
   border-radius: 18px;
   padding: 5px;
-  background: var(--color-surface);
+  background: transparent;
 }
 .form-cover:active { background: var(--color-surface-sunken); }
 .form-cover-edit {
@@ -27,7 +28,7 @@
   place-items: center;
   width: 23px;
   height: 23px;
-  border: 1px solid var(--color-line-strong);
+  box-shadow: 0 2px 6px rgb(26 47 90 / .1);
   border-radius: 50%;
   background: var(--color-surface-raised);
   color: var(--color-accent);
@@ -72,30 +73,65 @@
 .form-toggle input:checked { background: var(--color-accent); }
 .form-toggle input:checked::after { left: 18px; }
 @media(prefers-reduced-motion:no-preference){ .form-toggle input::after { transition:left 160ms; } }
-.item-form-name-label { display: block; color: var(--color-ink-secondary); font-size: .8125rem; margin-bottom: 4px; }
-.item-form-name {
+.item-form-name-label {
+  display: block;
+  color: var(--color-ink-tertiary);
+  font-size: .8125rem;
+  margin: 0 0 2px 11px;
+  transition: color 150ms ease;
+}
+.form-identity-fields:focus-within .item-form-name-label { color: var(--choice-ink); }
+.form-identity-fields .item-form-name {
   display: block;
   width: 100%;
   min-height: 44px;
   border-radius: 12px;
-  background: var(--color-surface);
   padding: 5px 10px;
   color: var(--color-ink-primary);
   font-size: 1.125rem;
   font-weight: 600;
   line-height: 1.35;
 }
+.form-identity-fields .item-form-name:not(:focus) { border-color: transparent; background: transparent; }
+.form-identity-fields .item-form-name:focus {
+  background-color: color-mix(in srgb, var(--color-surface-raised) 82%, var(--field-active));
+  border-color: color-mix(in srgb, var(--field-edge) 40%, transparent);
+  box-shadow: var(--field-glow);
+}
 .item-form-name::placeholder { color: var(--color-ink-faint); font-weight: 400; opacity: 1; }
 .form-field-button {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
   min-height: 64px;
-  border: 1px solid var(--color-line);
+  border: 0;
   border-radius: 16px;
   background: var(--color-surface);
-  padding: 10px;
+  padding: 10px 13px;
   text-align: left;
 }
-.form-field-button:active { background: var(--color-surface-sunken); }
+.form-field-button, .media-actions button, .cover-sources button {
+  transition: transform 140ms ease, background-color 160ms ease;
+}
+.form-field-button:active, .media-actions button:active:not(:disabled), .cover-sources button:active:not(:disabled) {
+  background: var(--choice-idle);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .form-field-button:active, .media-actions button:active:not(:disabled), .cover-sources button:active:not(:disabled) {
+    transform: scale(.982);
+  }
+}
+.form-counter.field-shell:not(:has(input:focus, input[aria-invalid="true"])) { border-color: transparent; }
+.form-counter.field-shell:has(input:focus) { background-color: var(--choice-active); }
+.purchase-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 96px), 1fr)); gap: 8px; }
+.purchase-options .choice-tick { padding-inline: 10px 21px; }
+.wish-rating { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.wish-rating button { display: grid; place-items: center; min-height: 44px; border-radius: 12px; color: var(--color-ink-faint); }
+.wish-rating button[data-filled="true"] { color: var(--choice-danger); }
+.wish-rating button:active { background-color: var(--choice-idle); }
+.wish-rating svg { transition: fill 140ms ease, color 140ms ease; }
+@media (max-width: 350px) {
+  .form-field-button { padding-inline: 10px; gap: 6px; }
+  .media-actions button { gap: 3px; font-size: 12px; }
+}

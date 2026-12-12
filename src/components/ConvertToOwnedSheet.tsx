@@ -1,70 +1,51 @@
 import { CURRENCY_SYMBOLS } from '../domain/currency'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import ModalLayer from './ModalLayer'
 import type { Item, PurchasePlatform } from '../domain/types'
-import { PURCHASE_PLATFORMS, parsePriceInput, platformLabel, todayString, validatePriceInput } from '../domain/purchase'
+import { PURCHASE_PLATFORMS, calculateTotalCostCents, formatCents, parsePriceInput, platformLabel, todayString, validatePriceInput } from '../domain/purchase'
+import { conversionDraft } from '../features/ui/detailDraft'
 import { useUpdateGuard } from '../features/pwa/PwaUpdateContext'
 import DateField from './DateField'
 import WarrantyInput from './WarrantyInput'
-import { DEFAULT_WARRANTY_MONTHS, validateWarranty, warrantyDate, type WarrantySelection } from '../domain/warranty'
+import { validateWarranty, warrantyDate } from '../domain/warranty'
 
 export interface PurchaseInput {
-  purchaseDate: string
+  purchaseDate: string | null
   purchasePriceCents: number | null
   additionalCostCents: number | null
   purchasePlatform: PurchasePlatform | null
   warrantyExpiresAt: string | null
 }
 
-/**
- * 心愿 → 持有。
- *
- * 之所以单独做一个面板而不是让用户去编辑页：心愿物品本来就没有购买信息，
- * 「买到了」是一个**明确的事件**，应该在详情页就地完成。
- */
+/** 每次打开都从当前心愿记录创建草稿，取消时随面板丢弃。 */
 export default function ConvertToOwnedSheet({
-  open,
   item,
   onSubmit,
   onClose,
 }: {
-  open: boolean
   item: Item
   onSubmit: (input: PurchaseInput) => void | Promise<void>
   onClose: () => void
 }) {
-  const [purchaseDate, setPurchaseDate] = useState(todayString())
-  const [priceText, setPriceText] = useState('')
-  const [extraText, setExtraText] = useState('')
-  const [platform, setPlatform] = useState<PurchasePlatform | null>(null)
-  const [warranty, setWarranty] = useState<WarrantySelection>({ kind: 'months', months: DEFAULT_WARRANTY_MONTHS })
+  const [draft, setDraft] = useState(() => conversionDraft(item))
+  const { purchaseDate, priceText, extraText, platform, warranty } = draft
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-
-  // 面板打开期间（用户可能已输入购买信息）不允许自动刷新
-  useUpdateGuard(open, 'convert-sheet')
-
-  useEffect(() => {
-    if (!open) return
-    setPurchaseDate(todayString())
-    setPriceText('')
-    setExtraText('')
-    setPlatform(null)
-    setWarranty({ kind: 'months', months: DEFAULT_WARRANTY_MONTHS })
+  useUpdateGuard(true, 'convert-sheet')
+  const patch = (change: Partial<typeof draft>) => {
+    setDraft(current => ({ ...current, ...change }))
     setError(null)
-    setBusy(false)
-  }, [open, item.id])
-
-  if (!open) return null
-
-  const amount = (raw: string, set: (v: string) => void) => {
-    if (raw === '' || /^\d*(\.\d{0,2})?$/.test(raw)) set(raw)
   }
-
+  const quantity = item.quantity ?? 1
+  const priceLabel = item.purchasePriceIsTotal ? '购买总价' : '购买单价'
+  const purchasePriceCents = parsePriceInput(priceText)
+  const additionalCostCents = parsePriceInput(extraText)
+  const amountError = validatePriceInput(priceText, '购买价格') ?? validatePriceInput(extraText, '附加花费')
+  const total = amountError ? null : calculateTotalCostCents(purchasePriceCents, additionalCostCents, quantity, item.purchasePriceIsTotal)
+  const close = () => { if (!busy) onClose() }
   const handleSubmit = async () => {
-    const validationError = validatePriceInput(priceText, '购买价格')
-      ?? validatePriceInput(extraText, '附加花费')
-      ?? validateWarranty(purchaseDate, warranty)
+    if (busy) return
+    const validationError = amountError ?? validateWarranty(purchaseDate, warranty)
     if (validationError) {
       setError(validationError)
       return
@@ -72,9 +53,9 @@ export default function ConvertToOwnedSheet({
     setBusy(true)
     try {
       await onSubmit({
-        purchaseDate,
-        purchasePriceCents: parsePriceInput(priceText),
-        additionalCostCents: parsePriceInput(extraText),
+        purchaseDate: purchaseDate || null,
+        purchasePriceCents,
+        additionalCostCents,
         purchasePlatform: platform,
         warrantyExpiresAt: warrantyDate(purchaseDate, warranty),
       })
@@ -87,28 +68,30 @@ export default function ConvertToOwnedSheet({
   const fieldShell =
     'field-shell flex h-11 items-center gap-2 rounded-control bg-surface px-3 transition-colors'
 
-  return <ModalLayer open label="转为持有" onClose={onClose}>
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6">
-      <div className="dialog-scrim" onClick={onClose} />
-      <div className="animate-sheet-up relative max-h-[90dvh] w-full max-w-[420px] overflow-y-auto rounded-t-sheet border border-line bg-surface-raised p-5 pb-[calc(24px+env(safe-area-inset-bottom))] shadow-sheet sm:animate-pop-in sm:rounded-sheet sm:pb-5">
+  return <ModalLayer open label="转为持有" onClose={close} fitKeyboard>
+    <div className="absolute inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6">
+      <div className="dialog-scrim" onClick={close} />
+      <div className="animate-sheet-up relative max-h-[calc(100%-max(12px,env(safe-area-inset-top)))] w-full max-w-[420px] overflow-y-auto overscroll-contain rounded-t-sheet border border-line bg-surface-raised p-5 pb-[calc(24px+env(safe-area-inset-bottom))] shadow-sheet sm:max-h-full sm:animate-pop-in sm:rounded-sheet sm:pb-5">
         <div className="mx-auto mb-4 h-1 w-9 rounded-pill bg-line-strong sm:hidden" />
 
-        <h2 className="text-section text-ink-primary">转为持有</h2>
+        <h2 tabIndex={-1} data-modal-autofocus className="text-section text-ink-primary outline-none">转为持有</h2>
         <p className="mt-1 truncate text-caption text-ink-tertiary">{item.name}</p>
+        {quantity > 1 && <p className="mt-1 text-caption text-ink-secondary">共 {quantity} 件，{item.purchasePriceIsTotal ? '请填写整单总价' : '请填写每件的单价'}。附加花费只计一次。</p>}
 
         <div className="mt-5">
           <p className="mb-2 text-label text-ink-tertiary">购买日期</p>
-          <DateField label="购买日期" value={purchaseDate} max={todayString()} onChange={setPurchaseDate} />
+          <DateField label="购买日期" value={purchaseDate} max={todayString()} onChange={purchaseDate => patch({ purchaseDate })} />
         </div>
 
         <div className="mt-4 grid grid-cols-2 gap-3">
           <div>
-            <p className="mb-2 text-label text-ink-tertiary">购买价格</p>
+            <p className="mb-2 text-label text-ink-tertiary">{priceLabel}</p>
             <div className={fieldShell}>
               <span className="text-body text-ink-tertiary">{CURRENCY_SYMBOLS[item.currency ?? 'CNY']}</span>
               <input
+                aria-label={priceLabel}
                 value={priceText}
-                onChange={(e) => amount(e.target.value, setPriceText)}
+                onChange={e => patch({ priceText: e.target.value })}
                 placeholder="0.00"
                 inputMode="decimal"
                 className="num min-w-0 flex-1 bg-transparent text-body text-ink-primary outline-none placeholder:text-ink-faint"
@@ -120,8 +103,9 @@ export default function ConvertToOwnedSheet({
             <div className={fieldShell}>
               <span className="text-body text-ink-tertiary">{CURRENCY_SYMBOLS[item.currency ?? 'CNY']}</span>
               <input
+                aria-label="附加花费"
                 value={extraText}
-                onChange={(e) => amount(e.target.value, setExtraText)}
+                onChange={e => patch({ extraText: e.target.value })}
                 placeholder="0.00"
                 inputMode="decimal"
                 className="num min-w-0 flex-1 bg-transparent text-body text-ink-primary outline-none placeholder:text-ink-faint"
@@ -129,6 +113,7 @@ export default function ConvertToOwnedSheet({
             </div>
           </div>
         </div>
+        {total !== null && <p aria-live="polite" className="num mt-3 break-words text-secondary text-accent">总投入 {formatCents(total, item.currency)}</p>}
 
         <div className="mt-4">
           <p className="mb-2 text-label text-ink-tertiary">购买平台</p>
@@ -137,13 +122,9 @@ export default function ConvertToOwnedSheet({
               <button
                 key={p}
                 type="button"
-                onClick={() => setPlatform(platform === p ? null : p)}
+                onClick={() => patch({ platform: platform === p ? null : p })}
                 aria-pressed={platform === p}
-                className={`flex h-8 items-center whitespace-nowrap rounded-pill px-3 text-caption transition-colors duration-150 ${
-                  platform === p
-                    ? 'bg-accent font-medium text-ink-inverse'
-                    : 'bg-surface-sunken text-ink-secondary'
-                }`}
+                className="choice-chip choice-tick min-h-11 rounded-control text-secondary"
               >
                 {platformLabel(p)}
               </button>
@@ -152,15 +133,16 @@ export default function ConvertToOwnedSheet({
         </div>
 
         <div className="mt-4">
-          <WarrantyInput purchaseDate={purchaseDate} value={warranty} onChange={setWarranty} />
+          <WarrantyInput purchaseDate={purchaseDate} value={warranty} onChange={warranty => patch({ warranty })} />
         </div>
 
-        {error && <p className="mt-3 text-caption text-danger">{error}</p>}
+        {error && <p role="alert" className="mt-3 text-caption text-danger">{error}</p>}
 
         <div className="mt-6 flex gap-2.5">
           <button
             type="button"
-            onClick={onClose}
+            disabled={busy}
+            onClick={close}
             className="flex h-11 flex-1 items-center justify-center rounded-control border border-line bg-surface text-secondary text-ink-secondary transition-opacity active:opacity-70"
           >
             取消

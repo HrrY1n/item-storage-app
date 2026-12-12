@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import ConfirmDialog, { AlertDialog } from '../components/Dialogs'
 import JoinSyncDialog from '../components/JoinSyncDialog'
+import OverviewBackButton from '../components/OverviewBackButton'
 import RestoreBackupDialog from '../components/RestoreBackupDialog'
 import SegmentedControl from '../components/SegmentedControl'
 import { useTheme } from '../theme/ThemeProvider'
@@ -399,7 +400,8 @@ export default function SettingsPage() {
 
   return (
     <div className="pt-[calc(16px+env(safe-area-inset-top))]">
-      <div className="px-5">
+      <div className="flex items-center gap-3 px-5">
+        <OverviewBackButton />
         <h1 className="text-page-title text-ink-primary">设置</h1>
       </div>
 
@@ -416,7 +418,7 @@ export default function SettingsPage() {
                   : '始终使用浅色'
             }
           />
-          <div className="mt-3">
+          <div className="view-switch mt-3 [&_button]:min-h-11 [&_button]:text-secondary">
             <SegmentedControl
               ariaLabel="外观模式"
               value={preference}
@@ -473,7 +475,7 @@ export default function SettingsPage() {
               <p className="mb-2 text-caption text-ink-tertiary">
                 换过手机，或在别的设备上开启过？在这里粘贴当时的恢复码。
               </p>
-              <div className="field-shell flex gap-2 rounded-lg border border-line px-3 py-2 focus-within:border-accent">
+              <div className="field-shell flex gap-2 rounded-lg border border-line px-3 py-2">
                 <input
                   type="text"
                   autoComplete="off"

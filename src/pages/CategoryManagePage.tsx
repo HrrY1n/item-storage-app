@@ -92,7 +92,7 @@ export default function CategoryManagePage() {
   }
 
   const renderNode = ({ category: c, depth }: FlatNode, siblings: FlatNode[], index: number) => (
-    <div key={c.id} className="flex min-h-[60px] items-center gap-2 px-3" style={{ paddingLeft: 10 + depth * 22 }}>
+    <div key={c.id} className="flex min-h-[60px] items-center gap-1.5 px-2" style={{ paddingLeft: 8 + Math.min(depth, 3) * 14 }}>
       {/* 排序：每个方向 ≥28px 高，保证可点按 */}
       <div className="flex w-7 flex-col items-center">
         <button
@@ -119,22 +119,22 @@ export default function CategoryManagePage() {
         </button>
       </div>
       {/* 名称与数量 */}
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-body text-ink-primary">{c.name}</p>
+      <div className="min-w-0 flex-1 py-2">
+        <p className="text-secondary font-medium text-ink-primary [overflow-wrap:anywhere]">{c.name}</p>
+        <p className="num mt-0.5 text-caption text-ink-tertiary">{counts.get(c.id) ?? 0} 件</p>
       </div>
-      <span className="shrink-0 text-caption text-ink-tertiary">{counts.get(c.id) ?? 0} 件</span>
       {/* 操作 */}
       <button
         type="button"
         onClick={() => setEditor({ mode: 'edit', category: c, name: c.name, parentId: c.parentId })}
-        className="flex min-h-[36px] items-center px-2 text-secondary text-ink-tertiary transition-opacity active:opacity-50"
+        className="flex min-h-11 min-w-11 shrink-0 items-center justify-center text-caption text-ink-secondary transition-colors active:bg-accent-soft active:text-accent"
       >
         编辑
       </button>
       <button
         type="button"
         onClick={() => setDeleting(c)}
-        className="flex min-h-[36px] items-center px-2 text-secondary text-danger transition-opacity active:opacity-50"
+        className="flex min-h-11 min-w-11 shrink-0 items-center justify-center text-caption text-ink-tertiary transition-colors active:bg-danger-soft active:text-danger sm:hover:text-danger"
       >
         删除
       </button>
@@ -155,7 +155,7 @@ export default function CategoryManagePage() {
     <div>
       <PageHeader title="分类管理" />
       <div className="px-5 pt-4">
-        <p className="text-caption leading-relaxed text-ink-tertiary">
+        <p className="mb-3 text-caption leading-relaxed text-ink-tertiary">
           含子分类或物品的分类不可删除；移动时不能选择自身或其子分类作为父级。
         </p>
 
@@ -188,7 +188,7 @@ export default function CategoryManagePage() {
               onChange={(e) => setEditor({ ...editor, name: e.target.value })}
               placeholder="分类名称"
               autoFocus
-              className="h-12 w-full rounded-control border border-line bg-surface px-4 text-[16px] text-ink-primary outline-none transition-colors placeholder:text-ink-faint focus:border-line-strong"
+              className="field-control h-12 w-full rounded-control bg-surface px-4 text-[16px] text-ink-primary outline-none transition-colors placeholder:text-ink-faint"
             />
             <p className="mb-2 mt-4 px-1 text-caption text-ink-tertiary">父分类</p>
             <div className="max-h-[220px] overflow-y-auto rounded-control border border-line">

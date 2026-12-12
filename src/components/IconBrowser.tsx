@@ -39,7 +39,7 @@ export default function IconBrowser({ value, recent = [], onPick }: Props) {
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-icon-browser>
       <div className="shrink-0 px-5 pb-3">
-        <div className="field-shell flex h-11 items-center gap-2.5 rounded-control border border-line bg-surface px-3.5 focus-within:border-line-strong">
+        <div className="field-shell flex h-11 items-center gap-2.5 rounded-control border border-line bg-surface px-3.5">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="shrink-0 text-ink-tertiary" aria-hidden>
             <circle cx="11" cy="11" r="7" /><path d="m20 20-3.8-3.8" />
           </svg>

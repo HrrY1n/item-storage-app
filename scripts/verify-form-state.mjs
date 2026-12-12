@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { checkUpdateGuard, verifyJoin } from './sync-join-cases.mjs'
+import { verifyOrganizing } from './organizing-cases.mjs'
 const BASE = process.env.DEV_BASE ?? 'http://127.0.0.1:5173', CDP = `http://127.0.0.1:${process.env.EDGE_TEST_PORT ?? '9222'}`
 const OUT = process.env.VERIFY_OUTPUT ?? '.tmp/form-state-verification'
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -250,6 +251,7 @@ const holdRestore = page => page.ev(`(async () => {
 })()`)
 
 try {
+  await verifyOrganizing({ test, field, pause })
   await verifyJoin({ test, seed, escapeDialog })
   await test('stale preview rejects replaced queue IDs and a write while waiting for the transaction', async page => {
     await offline(page)
@@ -394,9 +396,20 @@ try {
     await page.nav('/')
     await page.wait(selected('overview'), 'native overview')
     assert.equal(await page.ev(`!!document.querySelector('.app-nav')`), false)
+    await page.ev(`window.searchFocusCount = 0
+      document.addEventListener('focusin', event => {
+        if (event.target.matches('input[type=search]')) window.searchFocusCount++
+      }, true)`)
     for (const [id, path] of [['items', '/items'], ['search', '/search'], ['overview', '/'], ['categories', '/categories']]) {
       await press(id)
       await page.wait(`location.pathname === ${JSON.stringify(path)} && ${selected(id)}`, 'native ' + id)
+      if (id === 'search') {
+        await page.wait(`!!document.querySelector('main input[type=search]')`, 'native search ready')
+        await press('search')
+        await pause(450)
+        assert(await page.ev(`!window.searchFocusCount && document.querySelector('.search-cancel').inert &&
+          !document.activeElement.matches('input') && location.pathname === '/search'`))
+      }
     }
     await page.wait(`window.hapticEvents.length === 4`, 'committed selection feedback')
     const historyLength = await page.ev('history.length')
@@ -435,7 +448,7 @@ try {
     assert.deepEqual(await page.ev(webLabels), ['概览', '列表', '分类', '搜索'])
     await page.click('列表', '.nav-links a')
     await page.wait(`location.pathname === '/items'`, 'web links remain usable')
-    return { tabs:4, selectionFeedback:4, categoryChild:true, addReturn:true, dialogSuppression:true, bridgeFallback:true }
+    return { tabs:4, selectionFeedback:4, searchFocusEvents:0, categoryChild:true, addReturn:true, dialogSuppression:true, bridgeFallback:true }
   })
   await test('missing detail/edit finish loading and can return', async page => {
     for (const suffix of ['', '/edit']) {
@@ -624,11 +637,11 @@ try {
   await test('invalid amount alone is dirty and direct new form has a safe return', async page => {
     await page.nav('/items/new')
     await page.fill(amount, '.5')
-    await page.ev(`document.querySelector('header button[aria-label="返回"]').click()`)
+    await page.ev(`document.querySelector('header button[aria-label="取消"]').click()`)
     await page.wait(`document.body.innerText.includes('放弃此次修改')`, 'invalid amount dirty')
     await page.click('继续编辑')
     assert.equal(await page.ev(`document.querySelector(${JSON.stringify(amount)}).value`), '.5')
-    await page.ev(`document.querySelector('header button[aria-label="返回"]').click()`)
+    await page.ev(`document.querySelector('header button[aria-label="取消"]').click()`)
     await page.wait(`document.body.innerText.includes('放弃此次修改')`, 'discard new confirmation')
     await page.click('放弃修改')
     await page.wait(`location.pathname === '/items'`, 'direct new fallback')

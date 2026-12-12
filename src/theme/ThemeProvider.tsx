@@ -27,8 +27,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   // 初值与 index.html 内联脚本使用完全相同的推断路径，因此首帧不会跳色
   const [preference, setPreferenceState] = useState<ThemePreference>(() => readThemePreference())
   const [systemDark, setSystemDark] = useState<boolean>(() => systemPrefersDark())
-  /** 上一次已应用的主题；用来判断"是否真的换了主题"（首挂不算切换） */
-  const applied = useRef<ResolvedTheme | null>(null)
 
   // 跟随系统：监听 prefers-color-scheme，系统日夜切换时实时生效，无需刷新
   useEffect(() => {
@@ -41,6 +39,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const resolved = resolveTheme(preference, systemDark)
+  const applied = useRef(resolved)
 
   useEffect(() => {
     applyTheme(resolved)
@@ -52,7 +51,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const root = document.documentElement
     root.classList.add('theme-shift')
     const t = setTimeout(() => root.classList.remove('theme-shift'), 260)
-    return () => clearTimeout(t)
+    return () => {
+      clearTimeout(t)
+      root.classList.remove('theme-shift')
+    }
   }, [resolved])
 
   const setPreference = useCallback((pref: ThemePreference) => {

@@ -70,7 +70,12 @@ export default function ModalSheet({ open, ready = true, label, onClose, onExite
     const observer = new ResizeObserver(() => { measuredHeight.current = panel.getBoundingClientRect().height })
     observer.observe(panel)
     const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-    const reduce = () => { if (reduced.matches) sizeAnimation.current?.cancel() }
+    const reduce = () => {
+      if (!reduced.matches) return
+      sizeAnimation.current?.cancel()
+      // 关闭途中切换「减少动态效果」会取消 CSS 位移，无法再靠 transitionend 释放滚动锁。
+      finishExit()
+    }
     reduced.addEventListener('change', reduce)
     return () => { observer.disconnect(); reduced.removeEventListener('change', reduce); sizeAnimation.current?.cancel(); measuredHeight.current = null }
   }, [visible])
@@ -248,7 +253,7 @@ export default function ModalSheet({ open, ready = true, label, onClose, onExite
     return () => window.clearTimeout(timer)
   }, [open, present])
 
-  return <ModalLayer open={open || present} label={label} onClose={requestClose}>
+  return <ModalLayer open={open || present} label={label} onClose={requestClose} fitKeyboard={size === 'compact' || variant === 'detail'}>
     <div ref={sheetRef} className="modal-sheet" data-sheet={variant} data-size={size ?? (variant === 'picker' ? 'tall' : undefined)} data-ready={ready} data-state={open ? ready ? 'open' : 'pending' : 'closing'}>
       <div className="modal-sheet-backdrop" onClick={requestClose} />
       <section ref={panelRef} className="modal-sheet-panel" inert={!open || !ready} onTransitionEnd={event => {

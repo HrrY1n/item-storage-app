@@ -6,27 +6,22 @@ interface Props {
   onClick?: () => void
 }
 
-export default function TagChip({ name, size = 'md', selected = false, onClick }: Props) {
+export default function TagChip({ name, size = 'md', selected, onClick }: Props) {
   const base =
     size === 'sm'
-      ? 'rounded-md border border-line-inner bg-surface px-1.5 py-[3px] text-[11px] leading-none text-ink-tertiary'
-      : 'inline-flex min-h-[36px] items-center whitespace-nowrap rounded-pill px-3.5 text-caption leading-none'
-  // 未选中：surface + hairline（视觉更轻）；选中：实心墨色（唯一强对比）
-  const color = selected
-    ? 'border border-accent bg-accent text-ink-inverse'
-    : 'border border-line bg-surface text-ink-secondary'
-
+      ? 'rounded-md border-line-inner px-1.5 py-[3px] text-[11px] leading-tight text-ink-tertiary'
+      : 'inline-flex min-h-[36px] items-center rounded-control border-line px-3.5 py-1 text-caption leading-tight text-ink-secondary'
   if (onClick) {
     return (
       <button
         type="button"
         onClick={onClick}
         aria-pressed={selected}
-        className={`${base} ${color} choice-chip`}
+        className="choice-chip choice-tick tag-option min-h-11 max-w-full rounded-control py-2 text-secondary"
       >
         #{name}
       </button>
     )
   }
-  return <span className={`${base} ${color}`}>#{name}</span>
+  return <span className={`${base} max-w-full [overflow-wrap:anywhere] border bg-surface`}>#{name}</span>
 }

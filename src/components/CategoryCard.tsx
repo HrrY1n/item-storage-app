@@ -9,11 +9,11 @@ import { getIconPath } from '../data/icons'
  * 设计纪律冲突。改成统一使用物品底衬（plate）—— 图标本身已经带颜色，
  * 底衬只需要安静地把它托起来；深浅主题靠同一个 token 自动成立。
  */
-export function CategoryIconTile({ category, size = 40 }: { category: Category; size?: number }) {
+export function CategoryIconTile({ category, size = 40, bare = false }: { category: Category; size?: number; bare?: boolean }) {
   const key = category.iconKey ?? 'other'
   return (
     <div
-      className="shrink-0 overflow-hidden rounded-control border border-line-inner bg-plate"
+      className={`shrink-0 overflow-hidden rounded-control ${bare ? '' : 'border border-line-inner bg-plate'}`}
       style={{ width: size, height: size }}
     >
       <img

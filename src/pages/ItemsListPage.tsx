@@ -2,9 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import SearchField from '../components/SearchField'
 import { useLayoutMotion } from '../features/ui/useLayoutMotion'
 import { Link, useLocation } from 'react-router'
-import { todayString } from '../domain/purchase'
+import { parseDateToDayNumber, todayString } from '../domain/purchase'
 import {
-  ITEM_STATUS_LABELS,
   statusOf,
   warrantyInfo,
 } from '../domain/lifecycle'
@@ -31,10 +30,10 @@ import {
   type DispositionKind,
 } from '../features/data/itemPresentation'
 import { readListSessionState, writeListSessionState, type GridDensity } from '../features/ui/listSessionState'
-import ItemCard, { ObjectPlate } from '../components/ItemCard'
-import { DisposalChip, FINANCE_TONES, StatusChip } from '../components/StatusChip'
+import ItemCard, { ItemLine, ObjectPlate } from '../components/ItemCard'
+import { FINANCE_TONES } from '../components/StatusChip'
 import SegmentedControl from '../components/SegmentedControl'
-import EmptyState from '../components/EmptyState'
+import EmptyState, { EmptyCollection } from '../components/EmptyState'
 import { finishListReveal, useListReveal } from '../features/ui/listReveal'
 import { useGridPinch } from '../features/ui/useGridPinch'
 import './itemsList.css'
@@ -106,14 +105,7 @@ function IconTile({ item, iconUrl }: { item: Item; iconUrl: string }) {
   )
 }
 
-/**
- * 列表视图：一行一件，横向信息密度更高。
- *
- * ⚠️ Phase 2H.2（勘误 FIX-B）：**与 Grid Card 使用同一个 `itemPresentation`**，
- * 因此指标与财务口径**完全一致** —— Grid 与 List 只能改布局，不能改口径。
- * 列表行额外加回分类名（横向有空间），且**不**在缩略图上叠文字 overlay
- * （52px 上放字不可读），方法语义交给缩略图右下角的 sm 徽标。
- */
+/** 横排与卡片使用同一展示模型，保留处置日和出售盈亏。 */
 function ListRow({
   item,
   to,
@@ -129,81 +121,43 @@ function ListRow({
 }) {
   const location = useLocation()
   const p = itemPresentation(item, { today, categoryName })
-  const warranty = warrantyInfo(item.warrantyExpiresAt, today)
-  const isDisposed = p.badge !== null
+  const owned = statusOf(item) === 'owned'
+  const warranty = owned ? warrantyInfo(item.warrantyExpiresAt, today) : null
+  const expiry = owned && item.expiresOn ? parseDateToDayNumber(item.expiresOn) : null
+  const day = parseDateToDayNumber(today)
+  const daysLeft = expiry !== null && day !== null ? expiry - day : null
+  const duration = p.metrics.find(metric => metric.label === '持有天数')
+  const costs = p.metrics.filter(metric => metric !== duration)
 
   return (
-    <Link
-      to={to}
-      state={{ itemBackground: location }}
-      data-layout-id={item.id}
-      className="flex min-h-[76px] items-center gap-3.5 px-4 py-2.5 transition-colors duration-150 active:bg-surface-sunken sm:hover:bg-surface-sunken"
-    >
-      <div className="relative shrink-0">
-        <ObjectPlate
-          src={iconUrl}
-          alt={item.name}
-          loading="lazy"
-          className="h-14 w-14 rounded-control border border-line-inner"
-        />
-        {/* 处置方法徽标放缩略图右下角；心愿仍用生命周期 chip */}
-        {isDisposed ? (
-          <span className="absolute -bottom-1 -right-1">
-            <DisposalChip method={p.badge!} size="sm" />
-          </span>
-        ) : (
-          statusOf(item) !== 'owned' && (
-            <span className="absolute -bottom-1 -right-1">
-              <StatusChip status={statusOf(item)} size="sm" />
+    <Link to={to} state={{ itemBackground: location }} data-layout-id={item.id}
+      className="block transition-colors active:bg-surface-sunken sm:hover:bg-surface-sunken">
+      <ItemLine item={item} iconUrl={iconUrl}>
+        <div className="mt-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-caption text-ink-tertiary">
+          <span className="min-w-0 [overflow-wrap:anywhere]">{categoryName}</span>
+          {duration && <span className="num">持有 {duration.value}</span>}
+        </div>
+        {costs.length > 0 && <div className="num mt-1 flex flex-wrap gap-x-2.5 gap-y-0.5 text-caption text-ink-tertiary">
+          {costs.map(metric => (
+            <span key={metric.label} className="num whitespace-nowrap">
+              {metric.label}{' '}
+              <span className={metric.money ? 'text-money' : 'text-ink-secondary'}>{metric.value}</span>
             </span>
-          )
-        )}
-      </div>
-      <div className="min-w-0 flex-1">
-        <p className="flex items-baseline gap-1.5 text-item text-ink-primary"><span className="truncate">{item.name}</span><span className="shrink-0 text-caption text-ink-tertiary" aria-label={`数量 ${item.quantity ?? 1}`}>×{item.quantity ?? 1}</span></p>
-        {/* 处置态补回分类名（横向空间够）；非处置态就是分类名 */}
-        <p className="mt-0.5 truncate text-caption text-ink-tertiary">
-          {isDisposed ? `${p.subtitle} · ${categoryName}` : p.subtitle}
-        </p>
-        {/* 指标：与 Grid 完全相同的口径，仅排版改为内联 */}
-        {p.metrics.length > 0 && (
-          <div className="num mt-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-caption">
-            {p.metrics.map((m) => (
-              <span key={m.label} className="inline-flex items-baseline gap-1">
-                <span className={m.money ? 'text-money' : 'text-ink-primary'}>{m.value}</span>
-                <span className="text-ink-tertiary">{m.label}</span>
-              </span>
-            ))}
-            {warranty !== null && statusOf(item) === 'owned' && (
-              <span
-                className={
-                  warranty.state === 'expiring'
-                    ? 'text-danger'
-                    : warranty.state === 'expired'
-                      ? 'text-ink-faint'
-                      : 'text-success'
-                }
-              >
-                {warranty.label}
-              </span>
-            )}
-          </div>
-        )}
-        {/* 财务行：仅已售出。同样不显示「实际持有成本」。*/}
-        {p.finance !== null && (
-          <div className="num mt-0.5 flex items-baseline gap-2.5 text-caption">
-            {p.grossText !== null && (
-              <span className="text-ink-tertiary">
-                总投入 <span className="text-ink-secondary">{p.grossText}</span>
-              </span>
-            )}
-            <span className={FINANCE_TONES[p.finance.tone]}>{p.finance.value}</span>
-          </div>
-        )}
-      </div>
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-ink-faint">
-        <path d="m9 6 6 6-6 6" />
-      </svg>
+          ))}
+          {p.finance && <>
+            {p.grossText && <span className="num whitespace-nowrap">总投入 {p.grossText}</span>}
+            <span className={`num whitespace-nowrap ${FINANCE_TONES[p.finance.tone]}`}>{p.finance.value}</span>
+          </>}
+        </div>}
+        <div className="mt-1 flex flex-wrap gap-x-2.5 gap-y-1 text-caption empty:hidden">
+          {daysLeft !== null && daysLeft <= 30 && <span className="text-danger">
+            {daysLeft < 0 ? '已过期' : daysLeft === 0 ? '今天到期' : `${daysLeft} 天后到期`}
+          </span>}
+          {warranty && <span className={warranty.state === 'expiring' ? 'text-danger' : 'text-ink-tertiary'}>
+            {warranty.state === 'expiring' ? '保修即将到期' : warranty.label}
+          </span>}
+        </div>
+      </ItemLine>
     </Link>
   )
 }
@@ -379,7 +333,7 @@ export default function ItemsListPage() {
             读起来是"生命周期轴的下钻"而不是另一个平级筛选器。
             0 数量显示但禁用 —— 隐藏会让控件宽度在切换时跳动。*/}
         {status === 'disposed' && dispCounts !== null && (
-          <div className="mt-3 sm:ml-auto sm:max-w-[360px]">
+          <div className="view-switch disposition-switch mt-3 sm:ml-auto sm:max-w-[360px]">
             <SegmentedControl
               ariaLabel="处置方式"
               value={disposition}
@@ -396,7 +350,10 @@ export default function ItemsListPage() {
         )}
 
         {/* 工具栏：搜索 / 分类 / 排序 / 视图 */}
-        <div className="collection-toolbar mt-3">
+        <form className="collection-toolbar mt-3" role="search" onSubmit={event => {
+          event.preventDefault()
+          event.currentTarget.querySelector<HTMLInputElement>('input[type="search"]')?.blur()
+        }}>
           <SearchField value={query} onChange={value => { layout.capture(); setQuery(value) }} placeholder="搜索物品">
             <button type="button" aria-label="分类筛选" aria-description="打开分类和卡片大小选项" title="分类与卡片大小" value={categoryId ?? ''} aria-expanded={filterExpanded} aria-controls="item-category-filters"
               onClick={() => setFilterExpanded(value => !value)} className="search-tool max-w-[88px] gap-1 px-2 text-caption">
@@ -429,22 +386,22 @@ export default function ItemsListPage() {
               </select>
             </span>
           </SearchField>
-        </div>
+        </form>
         <div id="item-category-filters" className="filter-disclosure" data-open={filterExpanded} inert={!filterExpanded} aria-hidden={!filterExpanded}>
           <div className="min-h-0 overflow-hidden">
-            <div role="group" aria-label="卡片大小" className="flex flex-wrap gap-2 pt-3">
+            <div role="group" aria-label="卡片大小" className="flex flex-wrap gap-1 pt-2">
               {(Object.keys(DENSITY_NAMES) as GridDensity[]).map(size => (
                 <button key={size} type="button" aria-pressed={view === 'grid' && size === density}
                   onClick={() => { setView('grid'); setDensity(size) }}
-                  className="min-h-10 rounded-pill border border-line bg-surface px-3 text-caption text-ink-secondary aria-pressed:border-accent-line aria-pressed:bg-accent-soft aria-pressed:text-accent">
+                  className="choice-chip choice-tick min-h-11">
                   {DENSITY_NAMES[size]}
                 </button>
               ))}
             </div>
-            <div role="group" aria-label="筛选分类" className="flex gap-2 overflow-x-auto overscroll-x-contain pb-1 pt-3">
+            <div role="group" aria-label="筛选分类" className="mt-1 flex gap-1 overflow-x-auto overscroll-x-contain">
               {[{ id: '', name: '全部分类' }, ...allCategories].map(category => <button key={category.id} type="button" data-category-value={category.id}
                 aria-pressed={(categoryId ?? '') === category.id} onClick={() => { layout.capture(); setCategoryId(category.id || null) }}
-                className={`choice-chip min-h-10 shrink-0 rounded-pill border px-3 text-caption ${ (categoryId ?? '') === category.id ? 'border-accent-line bg-accent-soft text-accent' : 'border-line bg-surface text-ink-secondary' }`}>{category.name}</button>)}
+                className="choice-chip choice-tick min-h-11 shrink-0">{category.name}</button>)}
             </div>
           </div>
         </div>
@@ -454,26 +411,24 @@ export default function ItemsListPage() {
       {/* 结果 */}
       <div className="collection-results mt-4" data-grid={view === 'grid'} {...(view === 'grid' ? pinch : {})}>
         {filtered && (
-          <div className="mb-4 flex min-h-8 items-center justify-between gap-3 text-caption">
-            <p role="status" className="text-ink-tertiary">找到 <span className="num text-ink-secondary">{visible.length}</span> 件物品</p>
-            <button type="button" onClick={() => { layout.capture(); setQuery(''); setCategoryId(null); setDisposition('all') }} className="min-h-8 text-accent hover:underline">重置筛选</button>
+          <div className="mb-2 flex min-h-11 items-center justify-between gap-3 text-secondary">
+            <p role="status" className="text-ink-secondary">
+              {visible.length === 0 ? '没有匹配的物品' : <>找到 <span className="num">{visible.length}</span> 件物品</>}
+            </p>
+            <button type="button" onClick={() => { layout.capture(); setQuery(''); setCategoryId(null); setDisposition('all') }}
+              className="min-h-11 shrink-0 text-accent hover:underline">重置筛选</button>
           </div>
         )}
         {visible.length === 0 ? (
-          <EmptyState
-            title={filtered ? '没有匹配的物品' : items.length === 0 ? '还没有物品' : `没有${ITEM_STATUS_LABELS[status]}物品`}
-            subtitle={
-              query.trim() !== ''
-                ? `没有匹配「${query.trim()}」的物品`
-                : filtered
-                  ? '试试其他分类，或重置筛选查看全部物品'
-                  : status === 'wishlist'
-                  ? '把将来想买的东西记下来，购入后再转为持有'
-                  : status === 'disposed'
-                    ? '处置掉的物品会留在这里，持有天数已冻结'
-                    : '通过「新增物品」记录第一件物品'
-            }
-          />
+          !filtered && (
+            status === 'wishlist' ? (
+              <EmptyState icon="gift" title="还没有心愿" subtitle="记下想买的物品，购入后转为持有" createLabel="新增心愿" />
+            ) : status === 'disposed' ? (
+              <EmptyState icon="filebox" title="没有处置记录" subtitle="持有天数只计算到处置当天" />
+            ) : (
+              <EmptyCollection hasOtherItems={items.length > 0} />
+            )
+          )
         ) : (
           <div ref={layout.ref} data-layout-view={view} data-density={view === 'grid' ? density : undefined} className={view === 'grid' ? 'collection-grid' : 'divide-y divide-line-inner rounded-surface border border-line bg-surface shadow-card'}>
             {view === 'grid' && density === 'icons' ? visible.map(item => (

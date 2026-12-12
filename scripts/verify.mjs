@@ -124,7 +124,14 @@ async function run() {
   await s.nav(`${BASE}/`, '概览')
   const emptyState = await s.has('还没有物品')
   const emptyCount = await s.has('0 件物品')
-  check('1. 空库首次启动显示 Empty State（还没有物品 / 0 件）', emptyState && emptyCount)
+  const reachableAdd = await s.ev(`(() => {
+    const add = document.querySelector('main a[href="/items/new"]')
+    if (!add || document.querySelector('[data-item-card]')) return false
+    const r = add.getBoundingClientRect()
+    return r.height >= 44 && r.top >= 0 && r.bottom <= innerHeight &&
+      add.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+  })()`)
+  check('1. 空库只显示一次空状态，无物品卡，首屏可点击新增', emptyState && !emptyCount && reachableAdd)
   await s.shot('01-empty-home')
 
   /* 用户可见的四个主导航入口，依次确认名称、顺序和页面内容。 */
@@ -132,7 +139,7 @@ async function run() {
     { label: '概览', path: '/', content: '还没有物品' },
     { label: '列表', path: '/items', content: '物品管理' },
     { label: '分类', path: '/categories', content: '数码与电子' },
-    { label: '搜索', path: '/search', content: '试试搜索名称、标签、分类或备注' },
+    { label: '搜索', path: '/search', content: '新增后，就能按名称或位置查找' },
   ]
   const tabSelector = 'nav[aria-label="主导航"] .nav-links a'
   const tabLabels = await s.ev(`Array.from(document.querySelectorAll(${JSON.stringify(tabSelector)}), a => a.textContent.trim())`)
@@ -144,6 +151,11 @@ async function run() {
       && document.querySelector('main')?.innerText.includes(${JSON.stringify(content)})`
     for (let attempt = 0; attempt < 20 && !await s.ev(pageReady); attempt++) await sleep(100)
     check(`1c. 点击「${label}」打开对应页面`, clicked === 'clicked' && await s.ev(pageReady))
+    if (path === '/search') {
+      check('1d. 空库搜索可浏览分类，未进入编辑', await s.ev(`!!document.querySelector('main a[href="/categories"]')
+        && !!document.querySelector('.search-control[data-focused=false] input[type=search]')
+        && !document.activeElement.matches('input') && document.querySelector('.search-cancel').inert`))
+    }
   }
 
   /* ---- 2. 新增 AirPods Pro 2 ---- */
@@ -210,21 +222,20 @@ async function run() {
   /* ---- 5. 搜索 apple ---- */
   await s.nav(`${BASE}/search`)
   await sleep(500)
+  check('5a. 有物品时先浏览常用标签与最近添加', await s.ev(`!!document.querySelector('[aria-label=常用标签] button')
+    && document.querySelector('[aria-label=最近添加]')?.innerText.includes('AirPods Pro 2')
+    && !document.activeElement.matches('input')`))
   await s.ev(`(() => { const el = document.querySelector('input[type="search"]'); if (el) el.focus(); return !!el })()`)
   await s.type('apple')
   await sleep(700)
-  const found = await s.has('AirPods Pro 2')
+  const found = await s.has('AirPods Pro 2') && await s.ev(`document.querySelector('main a[href^="/items/"]')?.innerText.includes('标签 #Apple')`)
   check('5. 搜索 apple 能找到该物品（经标签命中）', found)
   await s.shot('05-search-apple')
 
   /* ---- 6. 分类「数码与电子」里能看到 ---- */
   await s.nav(`${BASE}/categories`, '分类')
-  await s.ev(`(() => {
-    const button = [...document.querySelectorAll('button[aria-expanded]')].find(b => b.textContent.includes('数码与电子'));
-    if (button?.getAttribute('aria-expanded') === 'false') button.click();
-  })()`)
-  await sleep(400)
-  await s.clickText('a', '全部「数码与电子」')
+  const parentLink = await s.clickText('main section > div:first-child > a', '数码与电子')
+  check('6a. 点击大类名称直达该分类', parentLink === 'clicked')
   await sleep(800)
   const inCategory = await s.has('AirPods Pro 2')
   check('6. 分类详情页显示该物品', inCategory)
@@ -235,8 +246,7 @@ async function run() {
   await s.clickText('button', '删除物品')
   await sleep(400)
   await s.shot('07-delete-confirm')
-  // 点对话框里的确认按钮（对话框在 div.fixed 浮层内，避免误点页面上的「删除此物品」）
-  await s.clickText('div.fixed button', '删除')
+  await s.clickText('dialog[open][aria-label="删除此物品？"] button', '删除')
   await sleep(1000)
   await s.nav(`${BASE}/`, '概览')
   const goneHome = !(await s.has('AirPods Pro 2'))

@@ -68,9 +68,9 @@ export default function ItemPanel({ path, open, onExited, children }: {
     setEntered(true)
   }, [])
   // 等入场开始后再提交内容，避免长任务阻塞过渡启动。
-  const [entering, setEntering] = useState(true)
+  const [entering, setEntering] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   useEffect(() => {
-    if (!open || !entered) return
+    if (!open || !entered || !entering) return
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       setEntering(false)
       return
@@ -87,7 +87,7 @@ export default function ItemPanel({ path, open, onExited, children }: {
       cancelAnimationFrame(frame)
       window.clearTimeout(fallback)
     }
-  }, [open, entered])
+  }, [open, entered, entering])
 
   /**
    * 内容切换状态机：路径变化时保留旧内容显示，新页面的数据就绪信号（restore）到达后
@@ -159,13 +159,16 @@ export default function ItemPanel({ path, open, onExited, children }: {
 
   // 回收离开的表单条目：退出动画（约300ms）结束后移除；底层详情与正在加载的目标永不回收。
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setEntries(current => current.filter(entry =>
-        entry.path === revealed             // 当前显示层
-        || entry.path === targetRef.current // 正在加载的目标（pending）
-        || (!entry.overlay && !entry.path.endsWith('/new')) // 底层详情常驻
-      ))
-    }, 320)
+    const obsolete = (entry: PanelEntry) =>
+      entry.path !== revealed && entry.path !== targetRef.current && (entry.overlay || entry.path.endsWith('/new'))
+    // 常驻详情没有可回收条目时，不要每 320ms 创建新数组、重渲染并重新计时。
+    if (!entries.some(obsolete)) return
+    const prune = () => setEntries(current => current.filter(entry => !obsolete(entry)))
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      prune()
+      return
+    }
+    const timer = window.setTimeout(prune, 320)
     return () => window.clearTimeout(timer)
   }, [entries, revealed, path])
 

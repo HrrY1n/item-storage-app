@@ -1,4 +1,4 @@
-import { useParams } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
 import { categoryPath, collectSubtreeIds } from '../domain/categoryTree'
 import { todayString } from '../domain/purchase'
 import { useCategories, useItemTagLinks, useItems, usePresetAssetMap, useTags } from '../features/data/hooks'
@@ -9,6 +9,8 @@ import EmptyState from '../components/EmptyState'
 
 export default function CategoryDetailPage() {
   const { id } = useParams<{ id: string }>()
+  const navigate = useNavigate()
+  const back = () => window.history.state?.idx > 0 ? navigate(-1) : navigate('/categories', { replace: true })
   const categories = useCategories()
   const items = useItems()
   const tags = useTags()
@@ -24,7 +26,7 @@ export default function CategoryDetailPage() {
   if (!category) {
     return (
       <div>
-        <PageHeader title="分类" />
+        <PageHeader title="分类" onBack={back} />
         <EmptyState title="分类不存在" subtitle="它可能已经被删除" />
       </div>
     )
@@ -35,26 +37,25 @@ export default function CategoryDetailPage() {
 
   return (
     <div>
-      <PageHeader title={category.name} />
-      <div className="animate-fade-rise px-5 pt-5 sm:px-7">
-        <p className="text-caption text-ink-tertiary">
-          {categoryPath(categories, category.id)}
-        </p>
-        <p className="mt-1.5 text-secondary text-ink-tertiary">
-          <span className="num text-item text-ink-primary">{categoryItems.length}</span> 件物品
-        </p>
+      <PageHeader title={category.name} onBack={back} />
+      <div className="animate-fade-rise px-4 pt-4 sm:px-7">
+        <div className="flex items-center justify-between gap-3 text-secondary text-ink-secondary">
+          {category.parentId && <span className="min-w-0 [overflow-wrap:anywhere]">{categoryPath(categories, category.parentId)}</span>}
+          <p className="num shrink-0">{categoryItems.length} 件物品</p>
+        </div>
 
         {categoryItems.length === 0 ? (
-          <EmptyState title="这个分类还没有物品" subtitle="通过「新增物品」为它添加一件记录" />
+          <EmptyState title="这个分类还没有物品" createLabel="添加到此分类" />
         ) : (
-          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-4">
+          <div className={categoryItems.length === 1 ? 'mt-3' : 'mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-4'}>
             {categoryItems.map((item) => (
               <ItemCard
                 key={item.id}
                 to={`/items/${item.id}`}
                 name={item.name}
                 iconUrl={assetMap.get(item.iconAssetId) ?? '/icons/items/other.webp'}
-                categoryName={categoryNameOf(categories, item.categoryId)}
+                horizontal={categoryItems.length === 1}
+                categoryName={item.categoryId === category.id ? '' : categoryNameOf(categories, item.categoryId)}
                 tagNames={tagNamesOf(item.id, links, tags)}
                 item={item}
                 today={today}

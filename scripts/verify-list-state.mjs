@@ -5,7 +5,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 
 const BASE = process.env.DEV_BASE ?? 'http://127.0.0.1:5173'
 const CDP = `http://127.0.0.1:${process.env.EDGE_TEST_PORT ?? '9222'}`
-const OUT = '.tmp/list-state-verification'
+const OUT = process.env.VERIFY_OUTPUT ?? '.tmp/list-state-verification'
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const results = []
 const errors = []
@@ -129,6 +129,15 @@ async function main() {
     await page.until(`document.body.textContent.includes('找到')`)
     const stored1 = await savedState(page)
     check('状态变化写入 pil.listState', stored1?.query === '会话样品' && stored1?.sort === 'name' && stored1?.view === 'list', JSON.stringify(stored1))
+    await page.ev(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true }))`)
+    check('输入法确认候选词时保持搜索焦点', await page.ev(`document.activeElement.matches('input[type="search"]')`))
+    const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 }
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', text: '\r', ...enter })
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...enter })
+    check('提交搜索后保留关键词并恢复列表工具', await queryValue(page) === '会话样品' && await page.ev(`
+      !document.activeElement.matches('input[type="search"]') &&
+      !!document.querySelector('.search-control[data-focused="false"] .search-tools:not([inert])')
+    `))
     // 底栏切到概览再回列表
     await page.click(".nav-links a", "概览")
     await page.until(`!!document.querySelector('input[aria-label*="概览"], main h1')`)

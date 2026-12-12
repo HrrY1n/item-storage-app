@@ -1,61 +1,45 @@
+import { Link, useLocation } from 'react-router'
+
 interface Props {
   title: string
   subtitle?: string
+  icon?: 'other' | 'gift' | 'filebox'
+  createLabel?: string
+  browseCategories?: boolean
+  overview?: boolean
 }
 
-/**
- * 空状态：原创线描插画 —— 「一处留白的展台」。
- * 虚线圈表示尚未放入的物品位置，台面与投影建立空间感，强调色仅用于那一个位置。
- *
- * 颜色全部走语义 token（fill-* / stroke-*），因此深浅两个主题共用同一张插画：
- * 投影用 ink-primary 的低透明度，深色下自动变成"来自上方的光"而不是黑斑。
- */
-function EmptyPlinth() {
+/** 概览和收纳共用第一件物品的入口。已有其他状态的物品时，只说明收纳为空。 */
+export function EmptyCollection({ overview, hasOtherItems }: { overview?: boolean; hasOtherItems?: boolean }) {
   return (
-    <svg
-      width="140"
-      height="104"
-      viewBox="0 0 140 104"
-      fill="none"
-      className="text-ink-faint"
-      aria-hidden
-    >
-      {/* 地面投影：单层，减少线条噪音 */}
-      <ellipse cx="70" cy="88" rx="40" ry="5" className="fill-ink-primary opacity-[0.06]" />
-      {/* 台面与台身 */}
-      <path d="M30 76h80" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-      <path
-        d="M36 76v20M104 76v20"
-        stroke="currentColor"
-        strokeWidth="1.2"
-        strokeLinecap="round"
-        opacity="0.55"
-      />
-      {/* 留白的位置：虚线圈 + 强调色小点 */}
-      <circle
-        cx="70"
-        cy="44"
-        r="20"
-        className="stroke-accent"
-        strokeWidth="1.3"
-        strokeDasharray="3 6"
-        strokeLinecap="round"
-        opacity="0.8"
-      />
-      <circle cx="70" cy="44" r="2.6" className="fill-accent" opacity="0.95" />
-    </svg>
+    <EmptyState overview={overview} title={hasOtherItems ? '没有持有物品' : '还没有物品'}
+      subtitle="给常用物品记个位置" createLabel="新增物品" />
   )
 }
 
-export default function EmptyState({ title, subtitle }: Props) {
+export default function EmptyState({ title, subtitle, icon = 'other', createLabel, browseCategories, overview }: Props) {
+  const location = useLocation()
+  const size = overview ? 132 : 104
+
   return (
-    <div className="animate-fade-rise flex flex-col items-center px-8 py-14 text-center">
-      <EmptyPlinth />
-      <p className="mt-6 text-section text-ink-primary">{title}</p>
-      {subtitle && (
-        <p className="mt-2 max-w-[260px] text-secondary leading-relaxed text-ink-tertiary">
-          {subtitle}
-        </p>
+    <div className={`empty-state mx-auto max-w-lg text-center ${overview ? 'pb-10 pt-12 sm:pt-24' : 'py-6 sm:py-12'}`}>
+      <img className="mx-auto drop-shadow-[0_9px_9px_rgba(56,37,22,.14)]" src={`/icons/items/${icon}.webp`}
+        alt="" width={size} height={size} draggable={false} />
+      <h2 className={`text-ink-primary ${overview ? 'mt-4 text-title-card' : 'mt-3 text-section'}`}>{title}</h2>
+      {subtitle && <p className="mt-2 text-secondary text-ink-secondary">{subtitle}</p>}
+      {browseCategories && (
+        <Link to="/categories" className="mt-1 inline-flex min-h-11 items-center px-4 text-secondary text-accent active:opacity-60">
+          浏览分类 <span aria-hidden className="ml-1">›</span>
+        </Link>
+      )}
+      {createLabel && (
+        <Link to="/items/new" state={{ itemBackground: location }}
+          className={`inline-flex min-h-12 items-center gap-2 rounded-pill bg-accent px-7 text-secondary font-medium text-ink-inverse motion-safe:transition-transform motion-safe:active:scale-[0.97] motion-reduce:active:brightness-90 ${overview ? 'mt-6' : 'mt-5'}`}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          {createLabel}
+        </Link>
       )}
     </div>
   )

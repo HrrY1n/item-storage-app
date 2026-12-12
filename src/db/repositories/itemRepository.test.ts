@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../db'
 import { itemRepository } from './itemRepository'
+import { syncRepository } from './syncRepository'
 import { tagRepository } from './tagRepository'
 
 beforeEach(async () => {
@@ -128,6 +129,112 @@ describe('itemRepository', () => {
     expect(fetched?.purchasePriceCents).toBeNull()
     expect(fetched?.additionalCostCents).toBeNull()
     expect(fetched?.purchasePlatform).toBeNull()
+  })
+})
+
+describe('物品状态变更', () => {
+  const purchase = {
+    purchaseDate: '2024-01-01', purchasePriceCents: 1500, additionalCostCents: 100,
+    purchasePlatform: 'jd' as const, warrantyExpiresAt: '2025-01-01',
+  }
+  const sale = {
+    disposedAt: '2024-02-01', disposalMethod: 'sold' as const, salePriceCents: 0, disposalNote: null,
+  }
+
+  it('只写相应字段，保留标签、图片、整单价格标记、位置及其他资料', async () => {
+    const tag = await tagRepository.create('通勤')
+    const item = await itemRepository.create({
+      ...baseInput, status: 'wishlist', tagIds: [tag.id], quantity: 3, purchasePriceIsTotal: true,
+      photoAssetIds: ['photo'], containerPath: '家/书桌', currency: 'USD', wishRating: 3, usageCount: 7,
+    })
+    const input = { ...purchase, name: '不应覆盖', tagIds: [], quantity: 2 }
+    await itemRepository.convertToOwned(item.id, input, item.updatedAt)
+    const owned = (await itemRepository.getActive(item.id))!
+    expect(owned).toEqual({ ...item, ...purchase, status: 'owned', updatedAt: expect.any(String) })
+    await itemRepository.dispose(item.id, sale, owned.updatedAt)
+    const disposed = (await itemRepository.getActive(item.id))!
+    expect(disposed).toEqual({ ...owned, ...sale, status: 'disposed', updatedAt: expect.any(String) })
+    await itemRepository.restoreToOwned(item.id, disposed.updatedAt)
+    expect(await itemRepository.getActive(item.id)).toEqual({ ...owned, updatedAt: expect.any(String) })
+    expect(await itemRepository.tagIdsOf(item.id)).toEqual([tag.id])
+  })
+
+  it('三个面板均拒绝提交打开后被修改的版本，包括同一毫秒的数量调整', async () => {
+    const item = await itemRepository.create({ ...baseInput, status: 'wishlist' })
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(item.updatedAt))
+    try {
+      await itemRepository.adjustQuantity(item.id, 1)
+      await expect(itemRepository.convertToOwned(item.id, purchase, item.updatedAt)).rejects.toThrow('重新打开')
+      await itemRepository.convertToOwned(item.id, purchase, (await itemRepository.getActive(item.id))!.updatedAt)
+      const owned = (await itemRepository.getActive(item.id))!
+      await itemRepository.adjustQuantity(item.id, 1)
+      await expect(itemRepository.dispose(item.id, sale, owned.updatedAt)).rejects.toThrow('重新打开')
+      await itemRepository.dispose(item.id, sale, (await itemRepository.getActive(item.id))!.updatedAt)
+      const disposed = (await itemRepository.getActive(item.id))!
+      await itemRepository.adjustQuantity(item.id, 1)
+      const queue = await syncRepository.listQueue()
+      await expect(itemRepository.restoreToOwned(item.id, disposed.updatedAt)).rejects.toThrow('重新打开')
+      expect(await itemRepository.getActive(item.id)).toMatchObject({ ...sale, status: 'disposed', quantity: 4 })
+      expect(await syncRepository.listQueue()).toEqual(queue)
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  it('拒绝错误来源状态、已删除记录和不存在的物品，不重新入队', async () => {
+    const item = await itemRepository.create(baseInput)
+    await expect(itemRepository.convertToOwned(item.id, purchase)).rejects.toThrow('重新打开')
+    await expect(itemRepository.restoreToOwned(item.id)).rejects.toThrow('重新打开')
+    await itemRepository.softDelete(item.id)
+    const queue = await syncRepository.listQueue()
+    await expect(itemRepository.dispose(item.id, sale, item.updatedAt)).rejects.toThrow('已删除')
+    await expect(itemRepository.restoreToOwned('missing')).rejects.toThrow('物品不存在')
+    expect(await syncRepository.listQueue()).toEqual(queue)
+  })
+
+  it('同时提交两次处置只能成功一次', async () => {
+    const item = await itemRepository.create(baseInput)
+    const results = await Promise.allSettled([
+      itemRepository.dispose(item.id, sale, item.updatedAt),
+      itemRepository.dispose(item.id, { ...sale, salePriceCents: 100 }, item.updatedAt),
+    ])
+    expect(results.map(result => result.status).sort()).toEqual(['fulfilled', 'rejected'])
+  })
+
+  it('根据当前数量校验总价，同时区分单价与整单价格', async () => {
+    const item = await itemRepository.create({ ...baseInput, status: 'wishlist', quantity: 2 })
+    const expensive = { ...purchase, purchasePriceCents: Number.MAX_SAFE_INTEGER, additionalCostCents: null }
+    await expect(itemRepository.convertToOwned(item.id, expensive)).rejects.toThrow('总金额')
+    await expect(itemRepository.convertToOwned(item.id, { ...purchase, purchasePriceCents: 0.5 })).rejects.toThrow('购买价格')
+    expect(await itemRepository.getActive(item.id)).toEqual(item)
+    const total = await itemRepository.create({ ...baseInput, status: 'wishlist', quantity: 2, purchasePriceIsTotal: true })
+    await itemRepository.convertToOwned(total.id, expensive)
+    expect(await itemRepository.getActive(total.id)).toMatchObject({ ...expensive, status: 'owned' })
+  })
+
+  it('拒绝不合规日期、出售金额及无效数量，不覆盖原记录', async () => {
+    const item = await itemRepository.create({ ...baseInput, ...purchase })
+    const dispose = (patch: Partial<typeof sale>) => itemRepository.dispose(item.id, { ...sale, ...patch }, item.updatedAt)
+    await expect(dispose({ disposedAt: '2023-12-31' })).rejects.toThrow('不能早于购买日期')
+    await expect(dispose({ disposedAt: '9999-01-01' })).rejects.toThrow('不能晚于今天')
+    await expect(dispose({ salePriceCents: -1 })).rejects.toThrow('出售金额')
+    await expect(dispose({ salePriceCents: 0.5 })).rejects.toThrow('出售金额')
+    expect(await itemRepository.getActive(item.id)).toEqual(item)
+    await db.items.update(item.id, { quantity: 0 })
+    await expect(dispose({})).rejects.toThrow('数量')
+  })
+
+  it('入队失败时同步回滚处置结果', async () => {
+    const item = await itemRepository.create(baseInput)
+    const queue = await syncRepository.listQueue()
+    const enqueue = vi.spyOn(syncRepository, 'enqueueWithTx').mockRejectedValueOnce(new Error('入队失败'))
+    try {
+      await expect(itemRepository.dispose(item.id, sale, item.updatedAt)).rejects.toThrow('入队失败')
+      expect(await itemRepository.getActive(item.id)).toEqual(item)
+      expect(await syncRepository.listQueue()).toEqual(queue)
+    } finally {
+      enqueue.mockRestore()
+    }
   })
 })
 

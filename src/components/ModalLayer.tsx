@@ -6,13 +6,54 @@ let previousOverflow = ''
 let previousPaddingRight = ''
 
 /** 原生 dialog 管理嵌套层级、焦点和 Escape；滚动锁持续到最后一层关闭。 */
-export default function ModalLayer({ open, label, onClose, children }: {
+export default function ModalLayer({ open, label, onClose, fitKeyboard = false, children }: {
   open: boolean
   label: string
   onClose: () => void
+  fitKeyboard?: boolean
   children: ReactNode
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
+
+  // iOS 键盘只缩小可视区域，100dvh 仍包含键盘。跟随 WebKit 自动平移后的可见上沿。
+  useLayoutEffect(() => {
+    const viewport = window.visualViewport
+    const dialog = dialogRef.current
+    if (!open || !fitKeyboard || !viewport || !dialog) return
+    let frame = 0
+    const revealInput = () => {
+      const field = document.activeElement
+      if (!(field instanceof HTMLElement) || !dialog.contains(field) || !field.matches('input,textarea,select')) return
+      const panel = field.closest<HTMLElement>('.item-panel-edit-layer, .modal-sheet[data-sheet="detail"] > .modal-sheet-panel')
+      if (!panel) return
+      const rect = field.getBoundingClientRect()
+      const bounds = panel.getBoundingClientRect()
+      const top = (panel.querySelector('header')?.getBoundingClientRect().bottom ?? bounds.top) + 8
+      const bottom = bounds.bottom - 12
+      if (rect.bottom > bottom) panel.scrollTop += rect.bottom - bottom
+      else if (rect.top < top) panel.scrollTop -= top - rect.top
+    }
+    const resize = () => {
+      // 外接键盘的输入辅助栏也会挤占可用高度，并将整个页面向上平移。
+      const reduced = viewport.scale === 1 && window.innerHeight - viewport.height > 36
+      dialog.style.top = reduced ? `${viewport.offsetTop}px` : ''
+      dialog.style.setProperty('--visible-dialog-height', reduced ? `${viewport.height}px` : '')
+      cancelAnimationFrame(frame)
+      if (reduced) frame = requestAnimationFrame(revealInput)
+    }
+    resize()
+    viewport.addEventListener('resize', resize)
+    viewport.addEventListener('scroll', resize)
+    dialog.addEventListener('focusin', resize)
+    return () => {
+      cancelAnimationFrame(frame)
+      dialog.removeEventListener('focusin', resize)
+      viewport.removeEventListener('resize', resize)
+      viewport.removeEventListener('scroll', resize)
+      dialog.style.top = ''
+      dialog.style.removeProperty('--visible-dialog-height')
+    }
+  }, [open, fitKeyboard])
 
   useLayoutEffect(() => {
     if (!open) return

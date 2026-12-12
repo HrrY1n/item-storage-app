@@ -1,18 +1,88 @@
 import type { Category, Item, ItemTag, Tag } from './types'
 import { categoryPath } from './categoryTree'
 
-/**
- * 搜索打分与排序（domain 纯函数，全部有测试）。
- * 优先级（与 PRD 一致）：
- *   名称完全匹配(100) > 名称前缀(80) > 名称包含(60) > 标签(40) > 分类(30) > 备注(10)
- * 同分时按创建时间新→旧。
- */
-
 export interface SearchHit {
   item: Item
   score: number
   /** 命中来源说明，用于结果行展示 */
   matchedVia: string
+}
+
+interface Field {
+  key: string
+  label: string
+  score: number
+}
+
+export function isSearchableItem(item: Item): boolean {
+  return item.deletedAt === null && item.recordKind === undefined
+}
+
+// 仅折叠搜索键，显示与存储仍使用原文。型号中的空格可有可无。
+function compact(text: string): string {
+  return text.normalize('NFKC').toLowerCase().replace(/\s+/g, '')
+}
+
+/** 列表和全局搜索共用命中规则。每次查询只关联一次标签，按需缓存完整分类路径。 */
+export function createItemMatcher(
+  query: string,
+  categories: Category[],
+  tags: Tag[],
+  itemTags: ItemTag[],
+): ((item: Item) => SearchHit | null) | null {
+  const terms = query.normalize('NFKC').trim().toLowerCase().split(/\s+/)
+  const phrase = terms.join('')
+  if (!phrase) return null
+
+  const tagById = new Map(tags.map((tag) => [tag.id, {
+    key: compact('#' + tag.name), label: '标签 #' + tag.name, score: 40,
+  }]))
+  const tagsByItem = new Map<string, Field[]>()
+  for (const link of itemTags) {
+    const tag = tagById.get(link.tagId)
+    if (!tag) continue
+    const list = tagsByItem.get(link.itemId) ?? []
+    list.push(tag)
+    tagsByItem.set(link.itemId, list)
+  }
+  const activeCategories = categories.filter(c => c.deletedAt === null)
+  const paths = new Map<string, Field>()
+
+  return (item) => {
+    if (!isSearchableItem(item)) return null
+    const name = compact(item.name)
+    if (name.includes(phrase)) {
+      const score = name === phrase ? 100 : name.startsWith(phrase) ? 80 : 60
+      return { item, score, matchedVia: '名称匹配' }
+    }
+
+    let category = paths.get(item.categoryId)
+    if (!category) {
+      const path = categoryPath(activeCategories, item.categoryId)
+      category = { key: compact(path), label: '分类 ' + path, score: 30 }
+      paths.set(item.categoryId, category)
+    }
+    const fields: Field[] = [
+      { key: name, label: '名称匹配', score: 50 },
+      ...(tagsByItem.get(item.id) ?? []),
+      category,
+    ]
+    if (item.containerPath) {
+      fields.push({ key: compact(item.containerPath), label: '位置 ' + item.containerPath, score: 20 })
+    }
+    if (item.note) fields.push({ key: compact(item.note), label: '备注', score: 10 })
+
+    // 多词按最弱命中排序，允许跨字段、倒序。备注内容不直接展示。
+    const sources = new Set<string>()
+    let score = 50
+    for (const term of terms) {
+      const hit = fields.find(field => field.key.includes(term))
+      if (!hit) return null
+      score = Math.min(score, hit.score)
+      sources.add(hit.label)
+    }
+    return { item, score, matchedVia: [...sources].join(' · ') }
+  }
 }
 
 export function searchItems(
@@ -22,63 +92,12 @@ export function searchItems(
   tags: Tag[],
   itemTags: ItemTag[],
 ): SearchHit[] {
-  const q = query.trim().toLowerCase()
-  if (!q) return []
-
-  const tagById = new Map(tags.map((t) => [t.id, t]))
-  const tagsByItem = new Map<string, Tag[]>()
-  for (const it of itemTags) {
-    const tag = tagById.get(it.tagId)
-    if (!tag) continue
-    const list = tagsByItem.get(it.itemId) ?? []
-    list.push(tag)
-    tagsByItem.set(it.itemId, list)
-  }
-
+  const match = createItemMatcher(query, categories, tags, itemTags)
+  if (!match) return []
   const hits: SearchHit[] = []
-
   for (const item of items) {
-    if (item.deletedAt) continue
-    const name = item.name.toLowerCase()
-    let score = 0
-    let matchedVia = ''
-
-    if (name === q) {
-      score = 100
-      matchedVia = '名称匹配'
-    } else if (name.startsWith(q)) {
-      score = 80
-      matchedVia = '名称匹配'
-    } else if (name.includes(q)) {
-      score = 60
-      matchedVia = '名称匹配'
-    }
-
-    if (!score) {
-      const hitTag = (tagsByItem.get(item.id) ?? []).find((t) =>
-        t.name.toLowerCase().includes(q),
-      )
-      if (hitTag) {
-        score = 40
-        matchedVia = `标签 #${hitTag.name}`
-      }
-    }
-
-    if (!score) {
-      const path = categoryPath(categories, item.categoryId)
-      if (path.toLowerCase().includes(q)) {
-        score = 30
-        matchedVia = `分类 ${path}`
-      }
-    }
-
-    if (!score && item.note.toLowerCase().includes(q)) {
-      score = 10
-      matchedVia = '备注'
-    }
-
-    if (score > 0) hits.push({ item, score, matchedVia })
+    const hit = match(item)
+    if (hit) hits.push(hit)
   }
-
   return hits.sort((a, b) => b.score - a.score || b.item.createdAt.localeCompare(a.item.createdAt))
 }

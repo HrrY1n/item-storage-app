@@ -1,6 +1,7 @@
 import type { Category, Item, ItemStatus, ItemTag, Tag } from '../../domain/types'
 import { todayString } from '../../domain/purchase'
 import { collectSubtreeIds } from '../../domain/categoryTree'
+import { createItemMatcher, isSearchableItem } from '../../domain/searchItems'
 import { dailyCostOf, effectiveCostCents, statusOf } from '../../domain/lifecycle'
 
 /**
@@ -37,12 +38,12 @@ export function computeCategoryCounts(items: Item[], categories: Category[]): Ma
 
 /** 常用标签：按关联活跃物品数排序 */
 export function frequentTags(items: Item[], links: ItemTag[], tags: Tag[], n: number): Tag[] {
-  const activeIds = new Set(items.map((i) => i.id))
+  const activeIds = new Set(items.filter(isSearchableItem).map((i) => i.id))
   const counts = new Map<string, number>()
   for (const l of links) {
     if (activeIds.has(l.itemId)) counts.set(l.tagId, (counts.get(l.tagId) ?? 0) + 1)
   }
-  return [...tags]
+  return tags.filter(tag => counts.has(tag.id))
     .sort((a, b) => (counts.get(b.id) ?? 0) - (counts.get(a.id) ?? 0))
     .slice(0, n)
 }
@@ -50,7 +51,7 @@ export function frequentTags(items: Item[], links: ItemTag[], tags: Tag[], n: nu
 /** 某标签下的活跃物品 */
 export function itemsWithTag(items: Item[], links: ItemTag[], tagId: string): Item[] {
   const ids = new Set(links.filter((l) => l.tagId === tagId).map((l) => l.itemId))
-  return items.filter((i) => ids.has(i.id))
+  return items.filter((i) => isSearchableItem(i) && ids.has(i.id))
 }
 
 // ---------------------------------------------------------------- 列表筛选与排序
@@ -60,7 +61,7 @@ export type ItemSortKey = 'recent' | 'name' | 'cost' | 'daily'
 export interface ListQuery {
   /** 生命周期筛选 */
   status: ItemStatus
-  /** 关键词（名称 / 分类 / 标签，大小写无关） */
+  /** 与全局搜索共享关键词匹配，排序仍以列表选择为准。 */
   query?: string
   /** 分类 id；含其子分类 */
   categoryId?: string | null
@@ -87,19 +88,13 @@ export function filterAndSortItems(
   q: ListQuery,
 ): Item[] {
   const today = q.today ?? todayString()
-  const keyword = (q.query ?? '').trim().toLowerCase()
+  const match = createItemMatcher(q.query ?? '', categories, tags, links)
   const catIds = q.categoryId ? collectSubtreeIds(categories, q.categoryId) : null
 
   const filtered = items.filter((i) => {
     if (!matchesListStatus(i, q.status)) return false
     if (catIds && !catIds.has(i.categoryId)) return false
-    if (keyword === '') return true
-    const tagText = tagNamesOf(i.id, links, tags).join(' ').toLowerCase()
-    return (
-      i.name.toLowerCase().includes(keyword) ||
-      categoryNameOf(categories, i.categoryId).toLowerCase().includes(keyword) ||
-      tagText.includes(keyword)
-    )
+    return match ? match(i) !== null : isSearchableItem(i)
   })
 
   const sort = q.sort ?? 'recent'

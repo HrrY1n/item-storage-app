@@ -6,8 +6,9 @@ import { childrenOf } from '../domain/categoryTree'
 import { formatCents, formatCentsCompact, parseDateToDayNumber, todayString } from '../domain/purchase'
 import { categoryDistribution, dashboardStats, dailyCostOf, expiringWarranties, isOwned, WARRANTY_WARN_DAYS } from '../domain/lifecycle'
 import { useCategories, useItemTagLinks, useItems, usePresetAssetMap, useTags } from '../features/data/hooks'
-import { categoryNameOf, computeCategoryCounts, tagNamesOf } from '../features/data/viewModels'
+import { categoryNameOf, computeCategoryCounts, frequentTags, matchesListStatus, tagNamesOf } from '../features/data/viewModels'
 import OverviewCamera from '../components/OverviewCamera'
+import { EmptyCollection } from '../components/EmptyState'
 import ItemCard from '../components/ItemCard'
 import SectionHeader from '../components/SectionHeader'
 import TagChip from '../components/TagChip'
@@ -20,8 +21,7 @@ import { readDismissedWarranties, writeDismissedWarranties } from '../features/u
 
 const chartColors = ['#a948d9', '#547cdf', '#12a78d', '#dd8932', '#cb5675', '#818346', '#54899b']
 
-function amount(cents: number | null, currency: Currency) {
-  if (cents === null) return '—'
+function amount(cents: number, currency: Currency) {
   if (Math.abs(cents) > 9999999999) return formatCentsCompact(cents, currency)
   return (cents / 100).toLocaleString('zh-CN', { style: 'currency', currency, currencyDisplay: currency === 'CNY' ? 'narrowSymbol' : 'symbol', minimumFractionDigits: 0, maximumFractionDigits: 2 })
 }
@@ -36,17 +36,22 @@ function OverviewDistribution({ slices, group, setGroup }: {
   const total = slices.reduce((count, slice) => count + slice.count, 0)
   const color = chartColors[slices.indexOf(selected) % chartColors.length]
   return <section className="overview-paper" aria-label="分类分布">
-    <div className="flex flex-wrap items-start justify-between gap-2">
-      <div><h2 className="text-item font-semibold">分类分布</h2><p className="text-caption text-ink-tertiary">{total} 个</p></div>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2 className="text-item font-semibold">分类分布</h2>
       <div role="group" aria-label="分类层级" className="overview-segments">{(['root','leaf'] as const).map(level =>
         <button key={level} type="button" aria-pressed={group === level} onClick={() => {setGroup(level); setSelectedId('')}}>{level === 'root' ? '顶级分类' : '细分分类'}</button>
       )}</div>
     </div>
-    {selected ? <>
-      <div className="mt-4 flex items-end justify-between gap-2" aria-live="polite">
-        <div><Link className="text-secondary text-ink-secondary" to={'/categories/'+selected.categoryId}>{selected.name} ›</Link>
-          <p className="mt-1 text-caption text-ink-tertiary"><strong className="mr-1 text-[30px] font-semibold leading-tight text-ink-primary">{selected.count}</strong> / {total} 个</p></div>
-        <p className="num text-[24px] font-semibold" style={{color}}>{(100 * selected.ratio).toFixed(1)}%</p>
+    {slices.length === 1 ? (
+      <Link className="overview-only-category" to={'/categories/' + selected.categoryId}>
+        <span className="min-w-0 [overflow-wrap:anywhere]">{selected.name}</span>
+        <span className="num shrink-0 text-secondary text-ink-secondary">{selected.count} 件 <span aria-hidden>›</span></span>
+      </Link>
+    ) : selected ? <>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2" aria-live="polite">
+        <div className="min-w-0"><Link className="inline-flex min-h-11 items-center text-secondary text-ink-secondary [overflow-wrap:anywhere]" to={'/categories/'+selected.categoryId}>{selected.name} ›</Link>
+          <p className="num text-caption text-ink-tertiary"><strong className="mr-1 text-section text-ink-primary">{selected.count}</strong> / {total} 件</p></div>
+        <p className="num text-title-card" style={{color}}>{(100 * selected.ratio).toFixed(1)}%</p>
       </div>
       <div className="overview-stack" aria-hidden="true">{slices.map((slice, index) =>
         <span key={slice.categoryId} style={{flexGrow:slice.count, backgroundColor:chartColors[index % chartColors.length], opacity:selected.categoryId === slice.categoryId ? 1 : .65}} />
@@ -102,13 +107,21 @@ export default function HomePage({ covered = false }: { covered?: boolean }) {
     const expiry = item.expiresOn ? parseDateToDayNumber(item.expiresOn) : null
     return expiry !== null && expiry >= day && expiry <= day + 30
   }).sort((a,b) => a.expiresOn!.localeCompare(b.expiresOn!))
-  const wishes = items.filter(item => item.status === 'wishlist' || (item.wishRating ?? 0) > 0)
+  // 保留全部有效期与前四条保修入口。同一物品只占一行，其保修日期也不重复计入余数。
+  const expiryIds = new Set(upcoming.map(item => item.id))
+  const warrantyById = new Map(expiring.map(({ item, info }) => [item.id, info]))
+  const reminderItems = [...upcoming, ...expiring.slice(0, 4).map(({ item }) => item).filter(item => !expiryIds.has(item.id))]
+  const moreWarranties = expiring.slice(4).filter(({ item }) => !expiryIds.has(item.id)).length
+  const hasReminders = reminderItems.length > 0
+  const wishes = items.filter(item => matchesListStatus(item, 'wishlist'))
+  const popularTags = frequentTags(items, links, tags, 8)
   const pricedInCurrency = owned.filter(item => (item.currency ?? 'CNY') === currency)
-  const dailyCosts = pricedInCurrency.map(item => dailyCostOf(item, today)).filter((value): value is number => value !== null)
-  const daily = dailyCosts.length ? stats.dailyTotalCents : null
-  const totalText = amount(stats.totalInvestmentCents, currency)
-  const dailyText = amount(daily, currency)
-  const weekly = Array.from({length:7}, (_, index) => {
+  const daily = pricedInCurrency.some(item => dailyCostOf(item, today) !== null) ? stats.dailyTotalCents : null
+  const hasAmounts = stats.totalInvestmentCents !== null || stats.saleProceedsCents !== null
+  const showCurrency = currencies.length > 1 || currency !== 'CNY'
+  const displayAmount = (cents: number) => hideAmounts ? '••••' : amount(cents, currency)
+  const totalText = stats.totalInvestmentCents !== null ? displayAmount(stats.totalInvestmentCents) : null
+  const weekly = daily === null || hideAmounts ? [] : Array.from({length:7}, (_, index) => {
     const date = new Date((day + index - 6) * 86400000).toISOString().slice(0,10)
     return pricedInCurrency.reduce((sum, item) => sum + (item.purchaseDate && item.purchaseDate <= date ? dailyCostOf(item, date) ?? 0 : 0), 0)
   })
@@ -151,89 +164,105 @@ export default function HomePage({ covered = false }: { covered?: boolean }) {
       <OverviewCamera covered={covered} categories={categories} />
 
       {items.length === 0 ? (
-        <div className="mx-auto max-w-lg pb-10 pt-16 text-center sm:pt-24">
-          <EmptyPlinthHero />
-          <h2 className="mt-8 text-title-card text-ink-primary">还没有物品</h2>
-          <p className="mx-auto mt-3 text-body text-ink-tertiary">0 件物品</p>
-          <Link to="/items/new" state={{ itemBackground: location }} className="mt-7 inline-flex min-h-12 items-center gap-2 rounded-pill bg-accent px-7 text-secondary font-medium text-ink-inverse transition-transform active:scale-[0.97]">
-            <span aria-hidden className="text-xl">＋</span>添加物品
-          </Link>
-        </div>
+        <EmptyCollection overview />
       ) : (
         <>
           <section aria-label="持有概况" className="overview-asset-card">
-            <div className="flex items-center justify-between gap-1"><div className="flex min-w-0 flex-wrap items-center gap-x-3"><h2 className="text-section text-ink-primary">估算资产</h2>
-                {(currencies.length > 1 || currency !== 'CNY') && <select aria-label="资产统计币种" className="field-control overview-currency" value={currency} onChange={event => setPreferredCurrency(event.target.value as Currency)}>
-                  {currencies.map(code => <option key={code} value={code}>{CURRENCY_LABELS[code]} · {code}</option>)}</select>}</div>
-              <button type="button" className="grid h-11 w-11 shrink-0 place-items-center rounded-pill text-ink-secondary active:bg-surface-sunken" aria-label={hideAmounts ? '显示资产金额' : '隐藏资产金额'} aria-pressed={hideAmounts} onClick={() => setHideAmounts(!hideAmounts)}>
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>{hideAmounts && <path d="m3 3 18 18"/>}</svg></button></div>
-            <div className="overview-totals">
-              <div><p>总价值</p><strong className={totalText.length > 9 ? 'overview-long-value' : undefined}>{hideAmounts ? '••••' : totalText}</strong></div>
-              <div><p>日均总价</p><strong>{hideAmounts ? '••••' : dailyText}</strong>
-                {!hideAmounts && daily !== null && <div className="overview-week" role="img" aria-label="按当前持有物品估算的近七日日均成本">
-                  {weekly.map((value,index) => <i key={index} style={{height: value > 0 ? (Math.max(8,100 * value / weeklyPeak) + '%') : '2px'}}/>)}</div>}
-              </div>
-            </div>
+            {(hasAmounts || showCurrency) && <div className="flex flex-wrap items-center gap-x-2">
+              <h2 className="text-section text-ink-primary">{totalText !== null ? '估算资产' : '物品概况'}</h2>
+              {showCurrency && <select aria-label="资产统计币种" className="field-control overview-currency" value={currency} onChange={event => setPreferredCurrency(event.target.value as Currency)}>
+                {currencies.map(code => <option key={code} value={code}>{CURRENCY_LABELS[code]} · {code}</option>)}
+              </select>}
+              {(hasAmounts || currencies.length > 1) && <button type="button" className="ml-auto grid h-11 w-11 shrink-0 place-items-center rounded-pill text-ink-secondary active:bg-surface-sunken" aria-label={hideAmounts ? '显示资产金额' : '隐藏资产金额'} aria-pressed={hideAmounts} onClick={() => setHideAmounts(!hideAmounts)}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>{hideAmounts && <path d="m3 3 18 18"/>}</svg>
+              </button>}
+            </div>}
+            {totalText !== null && <div className="overview-totals">
+              <div><p>总价值</p><strong className={totalText.length > 9 ? 'overview-long-value' : undefined}>{totalText}</strong></div>
+              {daily !== null && <div>
+                <div className="flex items-center gap-2">
+                  <p>日均总价</p>
+                  {weekly.length > 0 && <div className="overview-week" role="img" aria-label="按当前持有物品估算的近七日日均成本">
+                    {weekly.map((value,index) => <i key={index} style={{height: value > 0 ? (Math.max(8,100 * value / weeklyPeak) + '%') : '2px'}}/>)}
+                  </div>}
+                </div>
+                <strong>{displayAmount(daily)}</strong>
+              </div>}
+            </div>}
             <div className="overview-counts">
-              <Link to="/items" aria-label={`共 ${items.length} 件物品`}><span>⬡ &nbsp;总物品</span><strong>{items.length}</strong><span className="sr-only">共 {items.length} 件物品</span></Link>
-              <Link to="/categories"><span>分类</span><strong>{categories.length}</strong></Link>
+              <Link to="/search?all=1" aria-label={`共 ${items.length} 件物品`}>
+                <span>全部物品</span><strong>{items.length}</strong><span className="sr-only">共 {items.length} 件物品</span>
+              </Link>
+              <Link to="/categories"><span>分类总数</span><strong>{categories.length}</strong></Link>
             </div>
+            {!hasReminders && <Link className="overview-clear" to="/calendar">
+              <svg aria-hidden width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m12 2 8 3v7c0 5-8 10-8 10s-8-5-8-10V5z"/><path d="m8 12 3 3 5-7"/></svg>
+              <span>暂无到期提醒</span>
+              <span className="ml-auto shrink-0">查看日历 <span aria-hidden>›</span></span>
+            </Link>}
           </section>
 
-          <div className="overview-subhead"><h2>到期提醒</h2><Link to="/calendar">查看全部 ↗</Link></div>
-          {upcoming.map(item => <Link key={item.id} to={'/items/'+item.id} state={{itemBackground: location}} className="overview-reminder mb-2">
-            <span aria-hidden="true">◷</span><div><strong>{item.name}</strong><p>{item.expiresOn} 到期</p></div></Link>)}
-          {!expiring.length && !upcoming.length && <div className="overview-reminder"><span aria-hidden="true">
-            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m12 2 8 3v7c0 5-8 10-8 10s-8-5-8-10V5z"/><path d="m8 12 3 3 5-7"/></svg></span>
-            <div><strong>没有即将到期的物品</strong></div></div>}
-          {expiring.length > 0 && (
-            <section aria-label="保修提醒" className="mt-3 flex items-start gap-2 rounded-card border border-line bg-danger-soft py-1 pl-4 pr-1">
-              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1 py-2">
-                <p className="text-caption text-danger"><span className="num">{expiring.length}</span> 件物品将在 {WARRANTY_WARN_DAYS} 天内过保</p>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  {expiring.slice(0, 4).map(({ item, info }) => (
-                    <Link key={item.id} to={`/items/${item.id}`} state={{ itemBackground: location }} className="inline-flex min-h-11 items-center gap-1.5 text-caption text-ink-secondary underline decoration-line-strong underline-offset-4 hover:text-danger">
-                      <span className="max-w-[120px] truncate">{item.name}</span><span className="num text-ink-tertiary">{info.detail}</span>
-                    </Link>
-                  ))}
-                  {expiring.length > 4 && <span className="num text-caption text-danger">+{expiring.length - 4}</span>}
-                </div>
-              </div>
-              <button type="button" aria-label="关闭保修提醒" title="关闭这批提醒" onClick={dismissWarrantyReminders} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-pill text-ink-secondary transition-colors hover:text-ink-primary active:bg-surface-sunken">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden><path d="M18 6 6 18M6 6l12 12" /></svg>
-              </button>
-            </section>
-          )}
+          {hasReminders && <section className="overview-reminders" aria-labelledby="overview-reminders-title">
+            <div className="overview-subhead flex-wrap">
+              <h2 id="overview-reminders-title">到期提醒</h2>
+              {expiring.length > 0 && <button type="button" aria-label="关闭保修提醒" title="关闭这批保修提醒"
+                className="ml-auto min-h-11 text-caption text-ink-secondary active:text-accent" onClick={dismissWarrantyReminders}>
+                关闭本批保修提醒
+              </button>}
+              <Link to="/calendar">查看日历 <span aria-hidden>›</span></Link>
+            </div>
+            <div className="overview-alerts">
+              {reminderItems.map(item => {
+                const warranty = warrantyById.get(item.id)
+                return <Link key={item.id} to={'/items/' + item.id} state={{ itemBackground: location }} className="overview-reminder">
+                  <strong>{item.name}</strong>
+                  <span className="num">
+                    {expiryIds.has(item.id) && <span>有效期至 <time dateTime={item.expiresOn}>{item.expiresOn}</time></span>}
+                    {warranty && <span role="group" aria-label="保修提醒" className="text-danger" title={warranty.detail}>
+                      保修期至 <time dateTime={warranty.expiresAt}>{warranty.expiresAt}</time>
+                    </span>}
+                  </span>
+                  <span aria-hidden className="text-ink-tertiary">›</span>
+                </Link>
+              })}
+              {moreWarranties > 0 && <p className="px-4 pb-3 text-caption text-ink-secondary">另有 {moreWarranties} 件物品将在 {WARRANTY_WARN_DAYS} 天内过保</p>}
+            </div>
+          </section>}
+
+          <section aria-labelledby="recent-items-title">
+            <div className="overview-subhead"><h2 id="recent-items-title">最近添加</h2><Link to="/search?all=1">查看全部 <span aria-hidden>›</span></Link></div>
+            <div className="recent-list">
+              {recent.map(item => <ItemCard key={item.id} to={`/items/${item.id}`} name={item.name} item={item} today={today} summary
+                iconUrl={assetMap.get(item.iconAssetId) ?? '/icons/items/other.webp'} categoryName={categoryNameOf(categories,item.categoryId)}
+                tagNames={tagNamesOf(item.id,links,tags)}/>)}
+            </div>
+          </section>
 
           <OverviewDistribution group={distributionGroup} setGroup={setDistributionGroup} slices={distributionSlices}/>
-          <section className="overview-paper">
+          {hasAmounts && <section className="overview-paper">
             <h2 className="text-item font-semibold">资产财务</h2>
-            <dl className="my-4 grid grid-cols-2 divide-x divide-line">
-              <div><dt className="text-caption text-ink-tertiary">总实际成本</dt><dd className="num mt-1 text-section">{hideAmounts ? '••••' : totalText}</dd></div>
-              <div className="pl-4"><dt className="text-caption text-ink-tertiary">平均实际成本</dt><dd className="num mt-1 text-section">{hideAmounts ? '••••' : amount(stats.pricedOwnedCount && stats.totalInvestmentCents !== null ? stats.totalInvestmentCents / stats.pricedOwnedCount : null, currency)}</dd></div>
-            </dl>
-            {stats.saleCount > 0 && <p className="text-secondary text-ink-secondary">累计出售回收 · {hideAmounts ? '••••' : formatCents(stats.saleProceedsCents ?? 0, currency)}</p>}
-          </section>
-          <div className="overview-subhead"><h2 id="recent-items-title">最近添加</h2><Link to="/items">查看全部 ↗</Link></div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
-            {recent.map(item => <ItemCard key={item.id} to={`/items/${item.id}`} name={item.name} item={item} today={today} summary
-              iconUrl={assetMap.get(item.iconAssetId) ?? '/icons/items/other.webp'} categoryName={categoryNameOf(categories,item.categoryId)}
-              tagNames={tagNamesOf(item.id,links,tags)}/>)}
-          </div>
+            {stats.totalInvestmentCents !== null && stats.pricedOwnedCount > 0 && <dl className="overview-costs">
+              <div><dt className="text-caption text-ink-tertiary">总实际成本</dt><dd className="num mt-1 text-section">{totalText}</dd></div>
+              <div><dt className="text-caption text-ink-tertiary">平均实际成本</dt><dd className="num mt-1 text-section">{displayAmount(stats.totalInvestmentCents / stats.pricedOwnedCount)}</dd></div>
+            </dl>}
+            {stats.saleProceedsCents !== null && <p className="mt-3 text-secondary text-ink-secondary">累计出售回收 · <span className="num inline-block max-w-full [overflow-wrap:anywhere]">{hideAmounts ? '••••' : formatCents(stats.saleProceedsCents, currency)}</span></p>}
+          </section>}
           <section className="overview-paper">
             <h2 className="text-item font-semibold">心愿清单</h2>
             {wishes.length ? wishes.slice(0,5).map(item => <Link key={item.id} className="flex min-h-11 items-center justify-between gap-4" to={`/items/${item.id}`} state={{ itemBackground: location }}>
-              <span>{item.name}</span>{!!item.wishRating && <span className="text-caption text-danger">{item.wishRating}/5 ♥</span>}</Link>) :
+              <span className="min-w-0 truncate">{item.name}</span>
+              {isOwned(item) && <span className="shrink-0 text-caption text-ink-tertiary">已持有</span>}
+              {!!item.wishRating && <span className="shrink-0 text-caption text-danger">{item.wishRating}/5 ♥</span>}</Link>) :
               <p className="mt-3 text-secondary text-ink-secondary">暂无心愿物品</p>}
           </section>
           {displayItems.length > 0 && <section className="overview-paper" aria-label="展示物品">
             <div className="flex items-center justify-between"><h2 className="text-item font-semibold">展示物品</h2>
               <button type="button" aria-label="选择概览展示物品" className="min-h-11 text-secondary text-accent" onClick={chooseDisplayItems}>选择物品</button></div>
-            <div className="mt-1 grid grid-cols-2 gap-3">{displayItems.map(item => <Link key={item.id} to={`/items/${item.id}`} state={{ itemBackground: location }}
+            <div className="mt-1 grid grid-flow-col auto-cols-fr gap-3">{displayItems.map(item => <Link key={item.id} to={`/items/${item.id}`} state={{ itemBackground: location }}
               className="flex min-h-14 items-center gap-2 rounded-control bg-surface-sunken px-2"><img src={assetMap.get(item.iconAssetId) ?? '/icons/items/other.webp'} alt="" className="h-11 w-11 object-contain"/><span className="min-w-0 truncate text-secondary">{item.name}</span></Link>)}</div>
           </section>}
-          {tags.length > 0 && <section className="overview-paper">
-            <SectionHeader title="常用标签"/><div className="flex flex-wrap gap-2">{tags.slice(0,8).map(tag => <TagChip key={tag.id} name={tag.name} onClick={() => navigate(`/search?tag=${tag.id}`)}/>)}</div>
+          {popularTags.length > 0 && <section className="overview-paper">
+            <SectionHeader title="常用标签"/><div className="flex flex-wrap gap-2">{popularTags.map(tag => <TagChip key={tag.id} name={tag.name} onClick={() => navigate(`/search?tag=${encodeURIComponent(tag.id)}`)}/>)}</div>
           </section>}
         </>
       )}
@@ -269,16 +298,5 @@ export default function HomePage({ covered = false }: { covered?: boolean }) {
       </ModalSheet>
       {toast}
     </div>
-  )
-}
-
-function EmptyPlinthHero() {
-  return (
-    <svg width="188" height="132" viewBox="0 0 188 132" fill="none" className="mx-auto text-ink-faint" aria-hidden>
-      <ellipse cx="94" cy="112" rx="54" ry="7" className="fill-ink-primary opacity-[0.06]" />
-      <path d="M42 96h104M50 96v26M138 96v26" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
-      <circle cx="94" cy="54" r="27" className="stroke-accent" strokeWidth="1.4" strokeDasharray="3 7" strokeLinecap="round" opacity="0.8" />
-      <circle cx="94" cy="54" r="3.4" className="fill-accent" />
-    </svg>
   )
 }

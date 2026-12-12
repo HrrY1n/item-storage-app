@@ -5,8 +5,8 @@ import { MAX_QUANTITY } from '../domain/itemInventory'
 interface Props {
   currency?: Currency
   setCurrency?: (value: Currency) => void
-  quantity: number
-  setQuantity: (quantity: number) => void
+  quantity: string
+  setQuantity: (quantity: string) => void
   priceText: string
   setPriceText: (text: string) => void
   priceIsTotal: boolean
@@ -16,24 +16,23 @@ interface Props {
 
 export default function QuantityPriceFields({ quantity, setQuantity, priceText, setPriceText, priceIsTotal, setPriceIsTotal, includePrice, currency = 'CNY', setCurrency }: Props) {
   const [manual, setManual] = useState(false)
-  const [draft, setDraft] = useState(String(quantity))
+  const count = Number(quantity)
+  const invalid = !/^\d{1,4}$/.test(quantity) || count < 1 || count > MAX_QUANTITY
   const priceId = useId()
   return <div className="form-number-fields">
     <div className="form-number-card">
       <p className="mb-2 text-caption text-ink-tertiary">数量</p>
       <div className="form-counter field-shell">
-        {manual ? <input type="text" aria-label="物品数量" inputMode="numeric" pattern="[0-9]*" maxLength={4} value={draft}
-          onFocus={event => event.target.select()} onChange={event => {
-            if (!/^\d{0,4}$/.test(event.target.value)) return
-            setDraft(event.target.value)
-            if (Number(event.target.value) >= 1 && Number(event.target.value) <= MAX_QUANTITY) setQuantity(Number(event.target.value))
-          }} onBlur={() => setDraft(String(quantity))} /> : <>
-          <button type="button" aria-label="减少数量" disabled={quantity <= 1} onClick={() => setQuantity(quantity - 1)}>−</button>
+        {manual ? <input type="text" aria-label="物品数量" inputMode="numeric" pattern="[0-9]*" value={quantity} aria-invalid={invalid}
+          onChange={event => setQuantity(event.target.value)}
+          onBlur={() => { if (!invalid) setQuantity(String(count)) }} /> : <>
+          <button type="button" aria-label="减少数量" disabled={count <= 1} onClick={() => setQuantity(String(count - 1))}>−</button>
           <output aria-label="物品数量" aria-live="polite">{quantity}</output>
-          <button type="button" aria-label="增加数量" disabled={quantity >= MAX_QUANTITY} onClick={() => setQuantity(quantity + 1)}>＋</button>
+          <button type="button" aria-label="增加数量" disabled={count >= MAX_QUANTITY} onClick={() => setQuantity(String(count + 1))}>＋</button>
         </>}
       </div>
-      <label className="form-toggle"><span>手动输入</span><input type="checkbox" role="switch" checked={manual} onChange={event => { setDraft(String(quantity)); setManual(event.target.checked) }}/></label>
+      <label className="form-toggle"><span>手动输入</span><input type="checkbox" role="switch" checked={manual} onChange={event => { if (invalid) setQuantity('1'); setManual(event.target.checked) }}/></label>
+      {invalid && <p role="alert" className="mt-1 text-caption text-danger">数量请输入 1 至 {MAX_QUANTITY} 的整数</p>}
     </div>
     {includePrice && <div className="form-number-card">
       <label htmlFor={priceId} className="mb-2 block text-caption text-ink-tertiary">{priceIsTotal ? '总价' : '单价'}</label>

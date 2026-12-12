@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { useBlocker, useLocation, useNavigate } from 'react-router'
 import { useItemPanel } from '../components/ItemPanel'
 import { childrenOf } from '../domain/categoryTree'
-import { presetIconOfAssetId } from '../data/icons'
+import { getIconPath, presetIconOfAssetId } from '../data/icons'
 import type { Asset, ItemStatus, PurchasePlatform } from '../domain/types'
 import { ITEM_STATUS_LABELS } from '../domain/lifecycle'
 import {
@@ -27,12 +27,15 @@ import { itemRepository } from '../db/repositories/itemRepository'
 import { tagRepository } from '../db/repositories/tagRepository'
 import PageHeader from '../components/PageHeader'
 import ModalSheet from '../components/ModalSheet'
-import { CategoryIconTile } from '../components/CategoryCard'
 import TagChip from '../components/TagChip'
+import WishRating from '../components/WishRating'
 import ConfirmDialog from '../components/Dialogs'
 import { useToast } from '../components/Toast'
 import ItemMediaEditor, { useDraftMedia } from '../components/ItemMediaEditor'
 import QuantityPriceFields from '../components/QuantityPriceFields'
+import StorageLocationField from '../components/StorageLocationField'
+import { DetailUsageFields } from '../components/DetailEditFields'
+import { belongsToSource, creationContext } from '../features/ui/creationContext'
 import { requestListReveal } from '../features/ui/listReveal'
 import { itemPanelBackground } from '../features/ui/itemPanelRouting'
 import AiRecognitionSheet from '../components/AiRecognitionSheet'
@@ -80,50 +83,34 @@ function RowLabel({ label, hint }: { label: string; hint?: string }) {
 const bareInputClass =
   'w-full bg-transparent text-[16px] text-ink-primary outline-none transition-colors placeholder:text-ink-faint'
 
-/** 胶囊选择项（分类 / 平台）：选中用实心墨色；未选中按层级取「浅底」或「白底 + 描边」 */
-function ChipButton({
-  label,
-  selected,
-  onClick,
-  quiet = false,
-}: {
-  label: string
-  selected: boolean
-  onClick: () => void
-  quiet?: boolean
-}) {
-  const restClass = quiet
-    ? 'border border-line-strong bg-surface text-ink-secondary'
-    : 'bg-surface-sunken text-ink-secondary'
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={selected}
-      className={`choice-chip flex min-h-[36px] items-center whitespace-nowrap rounded-pill px-3.5 text-secondary ${
-        selected ? 'bg-accent text-ink-inverse' : restClass
-      }`}
-    >
-      {label}
-    </button>
-  )
+function ChipButton({label, selected, onClick}: {label: string; selected: boolean; onClick: () => void}) {
+  return <button type="button" onClick={onClick} aria-pressed={selected}
+    className="choice-chip choice-tick min-h-11 rounded-control py-2 text-secondary">{label}</button>
 }
 
-function FieldTile({label, value, symbol, onClick}: {label: string; value: string; symbol: string; onClick?: () => void}) {
-  return <button type="button" aria-label={'选择' + label} disabled={!onClick} onClick={onClick} className="form-field-button last:odd:col-span-2">
-    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-control bg-accent-soft font-semibold text-accent" aria-hidden>{symbol}</span>
+const fieldSymbols = {
+  category: <><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></>,
+  owned: <><circle cx="12" cy="12" r="9"/><path d="m8 12 2.7 2.7L16 9.4"/></>,
+  wishlist: <path d="M12 20C10 18.2 3 13.5 3 8.5a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 5-7 9.7-9 11.5Z"/>,
+  platform: <><path d="M5 7h14l1 12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2L5 7Z"/><path d="M9 9V6a3 3 0 1 1 6 0v3"/></>,
+}
+
+function FieldTile({label, value, symbol, onClick}: {label: string; value: string; symbol: keyof typeof fieldSymbols; onClick: () => void}) {
+  return <button type="button" aria-label={'选择' + label} onClick={onClick} className="form-field-button last:odd:col-span-2">
+    <svg width="20" height="20" className="shrink-0 text-ink-secondary" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{fieldSymbols[symbol]}</svg>
     <span className="min-w-0 flex-1">
       <span className="block text-caption text-ink-tertiary">{label}</span>
       <span className="block truncate text-item text-ink-primary">{value}</span>
     </span>
-    {onClick && <span className="text-ink-faint" aria-hidden>›</span>}
+    <svg aria-hidden="true" width="12" height="12" className="shrink-0 text-ink-faint" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="m6 3 5 5-5 5"/></svg>
   </button>
 }
 
-/** 新增物品的草稿归本页所有，提交成功后回到列表。 */
+/** 新增物品的草稿归本页所有，保存后回到能看见这件物品的页面。 */
 export default function ItemFormPage() {
   const navigate = useNavigate()
   const location = useLocation()
+  const [source] = useState(() => creationContext(itemPanelBackground(location)))
   const { toast, show } = useToast()
 
   const categories = useCategories()
@@ -135,7 +122,11 @@ export default function ItemFormPage() {
     try { return validateRecognitionCandidate(location.state.recognizedItem, 'order') }
     catch { return null }
   })
-  const [iconAssetId, setIconAssetId] = useState('preset-other')
+  const [categoryId, setCategoryId] = useState<string | null>(null)
+  const chosenCategory = categories?.find(category => category.id === categoryId)
+  const [selectedCover, setSelectedCover] = useState<string | null>(null)
+  const preset = 'preset-' + (chosenCategory?.iconKey ?? 'other')
+  const iconAssetId = selectedCover ?? (presetIconOfAssetId(preset) ? preset : 'preset-other')
   const [photoAssetIds, setPhotoAssetIds] = useState<string[]>([])
   const [pendingAssets, setPendingAssets] = useState<Asset[]>([])
   useEffect(() => {
@@ -149,26 +140,32 @@ export default function ItemFormPage() {
   const [recognitionOpen, setRecognitionOpen] = useState(location.state?.openRecognition === true)
   const [statusOpen, setStatusOpen] = useState(false)
   const [expiresOn, setExpiresOn] = useState('')
-  const [usageCount, setUsageCount] = useState<number | null>(null)
+  const [usageCount, setUsageCount] = useState<string | null>(null)
+  const [containerPath, setContainerPath] = useState('')
   const [currency, setCurrency] = useState<Currency>('CNY')
   const [priceIsTotal, setPriceIsTotal] = useState(false)
-  const [quantity, setQuantity] = useState(1)
+  const [quantityText, setQuantityText] = useState('1')
+  const quantity = Number(quantityText)
   const [wishRating, setWishRating] = useState(0)
   const [tagEntryOpen, setTagEntryOpen] = useState(false)
   const [categoryOpen, setCategoryOpen] = useState(false)
   const [sourceOpen, setSourceOpen] = useState(false)
-  const [name, setName] = useState(recognized?.name ?? '')
+  const [pendingPlatform, setPendingPlatform] = useState<PurchasePlatform | null>(null)
+  const [name, setName] = useState(() => recognized?.name ??
+    (itemPanelBackground(location)?.pathname === '/search' && typeof location.state?.initialName === 'string' ? location.state.initialName : ''))
   const [rootId, setRootId] = useState<string | null>(null)
-  const [categoryId, setCategoryId] = useState<string | null>(null)
+  const [pendingCategory, setPendingCategory] = useState<string | null>(null)
   const [tagIds, setTagIds] = useState<string[]>([])
   const [note, setNote] = useState(recognized?.note ?? '')
   const [newTagName, setNewTagName] = useState('')
+  const [addingTag, setAddingTag] = useState(false)
+  const tagInput = useRef<HTMLInputElement>(null)
   // 购买信息（全部可选）
   const [purchaseDate, setPurchaseDate] = useState(recognized?.purchaseDate ?? '')
   const [priceText, setPriceText] = useState(recognized?.priceText ?? '')
   const [additionalCostText, setAdditionalCostText] = useState('')
   const [purchasePlatform, setPurchasePlatform] = useState<PurchasePlatform | null>(recognized?.purchasePlatform ?? null)
-  const [status, setStatus] = useState<ItemStatus>('owned')
+  const [status, setStatus] = useState<ItemStatus>(source.status)
   const [warranty, setWarranty] = useState<WarrantySelection>({ kind: 'months', months: DEFAULT_WARRANTY_MONTHS })
   const [warrantyExpanded, setWarrantyExpanded] = useState(false)
   const warrantyPanelId = useId()
@@ -194,8 +191,9 @@ export default function ItemFormPage() {
 
   useEffect(() => {
     if (initialized || !categories) return
-    const root = categories.find(category => !category.parentId && category.name === '生活与护理') ?? childrenOf(categories, null)[0]
+    const root = categories.find(category => !category.parentId && category.name === '其他') ?? childrenOf(categories, null)[0]
     const match = matchRecognitionCategory(recognized?.categoryName ?? null, categories)
+      ?? categories.find(category => category.id === source.categoryId)
     if (match) {
       setRootId(match.parentId ?? match.id)
       setCategoryId(match.id)
@@ -204,13 +202,15 @@ export default function ItemFormPage() {
       setCategoryId(childrenOf(categories, root.id)[0]?.id ?? root.id)
     }
     setInitialized(true)
-  }, [categories, initialized, recognized])
+  }, [categories, initialized, recognized, source])
 
   /** dirty 判定用的表单快照：任何参与保存的字段都必须在此 */
   const formSnapshot = () =>
     JSON.stringify({
       name: name.trim(),
-      photoAssetIds, quantity, wishRating, currency, expiresOn, usageCount, priceIsTotal,
+      containerPath: containerPath.trim(),
+      newTagName: newTagName.trim(),
+      photoAssetIds, quantityText, wishRating, currency, expiresOn, usageCount, priceIsTotal,
       iconAssetId,
       categoryId,
       tagIds: [...tagIds].sort(),
@@ -237,8 +237,9 @@ export default function ItemFormPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     name,
+    containerPath, newTagName,
     iconAssetId,
-    photoAssetIds, quantity, wishRating, currency, expiresOn, usageCount, priceIsTotal,
+    photoAssetIds, quantityText, wishRating, currency, expiresOn, usageCount, priceIsTotal,
     categoryId,
     tagIds,
     note,
@@ -273,7 +274,7 @@ export default function ItemFormPage() {
 
   const roots = childrenOf(categories, null)
   const childCategories = rootId ? childrenOf(categories, rootId) : []
-  const canSave = name.trim().length > 0 && categoryId !== null && !saving && !mediaBusy
+  const canSave = name.trim().length > 0 && !!chosenCategory && !saving && !mediaBusy && !addingTag
   const currentIcon = presetIconOfAssetId(iconAssetId)
   // 优先用资产表解析（兼容未来的 AI / 拍照资产），缺失时回落到包内 preset 路径
   const iconUrl =
@@ -287,16 +288,14 @@ export default function ItemFormPage() {
   )
   const subtotal = calculateTotalCostCents(parsePriceInput(priceText), null, quantity, priceIsTotal)
   const chosenStatusLabel = ITEM_STATUS_LABELS[status]
-  const categoryLabel = categories.find(category => category.id === categoryId)?.name ?? (rootId ? '请选择子分类' : '请选择')
+  const categoryLabel = chosenCategory?.name ?? '请重新选择'
   const assetUrls = new Map([...assetMap, ...draftUrls])
   const previewDailyCents = calculateDailyCostCents(previewTotalCents, purchaseDate || null)
   const previewDays = purchaseDate ? calculateOwnershipDays(purchaseDate) : null
   const today = todayString()
 
-  /** 输入过程中允许暂时省略小数点两侧的数字，提交时再校验完整格式。 */
-  const handleAmountChange = (raw: string, set: (v: string) => void) => {
-    if (raw === '' || /^\d*(\.\d{0,2})?$/.test(raw)) set(raw)
-  }
+  const priceError = validatePriceInput(priceText, priceIsTotal ? '购买总价' : '购买单价')
+  const extraError = validatePriceInput(additionalCostText, '附加花费')
 
   const toggleTag = (tid: string) => {
     setTagIds((prev) => (prev.includes(tid) ? prev.filter((t) => t !== tid) : [...prev, tid]))
@@ -304,21 +303,40 @@ export default function ItemFormPage() {
 
   const handleAddTag = async () => {
     const raw = newTagName.trim()
-    if (!raw) return
+    if (!raw || addingTag) return
+    setAddingTag(true)
     try {
       const tag = await tagRepository.getOrCreate(raw)
       setTagIds((prev) => (prev.includes(tag.id) ? prev : [...prev, tag.id]))
       setNewTagName('')
     } catch (e) {
       show(e instanceof Error ? e.message : '标签创建失败')
+    } finally {
+      setAddingTag(false)
     }
   }
 
   const handleSave = async () => {
     if (!canSave || saveInFlight.current) return
-    const error = status === 'wishlist' ? null : validatePriceInput(priceText, '购买价格')
-      ?? validatePriceInput(additionalCostText, '附加花费')
-      ?? validateWarranty(purchaseDate, warranty)
+    if (!/^\d{1,4}$/.test(quantityText) || quantity < 1) {
+      document.querySelector<HTMLInputElement>('input[aria-label="物品数量"]')?.scrollIntoView({ block: 'center' })
+      return
+    }
+    if (newTagName.trim()) {
+      setTagEntryOpen(true)
+      requestAnimationFrame(() => tagInput.current?.scrollIntoView({ block: 'center' }))
+      return
+    }
+    if (status !== 'wishlist' && usageCount !== null && !/^\d{1,6}$/.test(usageCount)) {
+      show('使用次数请输入 0 至 999999 的整数')
+      return
+    }
+    if (status !== 'wishlist' && (priceError || extraError)) {
+      const input = priceError ? (priceIsTotal ? '购买总价' : '购买单价') : '附加花费'
+      document.querySelector<HTMLInputElement>(`input[aria-label="${input}"]`)?.scrollIntoView({ block: 'center' })
+      return
+    }
+    const error = status === 'wishlist' ? null : validateWarranty(purchaseDate, warranty)
     if (error) { show(error); return }
     saveInFlight.current = true
     setSaving(true)
@@ -338,16 +356,21 @@ export default function ItemFormPage() {
     }
     const input = {
       name, categoryId: categoryId!, iconAssetId, note, tagIds, quantity, wishRating, photoAssetIds,
-      currency, expiresOn, usageCount, purchasePriceIsTotal: priceIsTotal,
+      ...(containerPath.trim() ? { containerPath: containerPath.trim() } : {}),
+      currency, expiresOn, usageCount: isWish || usageCount === null ? null : Number(usageCount), purchasePriceIsTotal: priceIsTotal,
       pendingAssets: pendingAssets.filter(asset => iconAssetId === asset.id || photoAssetIds.includes(asset.id)),
       ...purchase,
     }
     try {
       const saved = await itemRepository.create(input)
       playItemHaptic('success')
-      requestListReveal(saved.id)
       committed.current = true
       const background = itemPanelBackground(location)
+      if (belongsToSource(source, categories, saved.categoryId) && window.history.state?.idx > 0) {
+        navigate(-1)
+        return
+      }
+      requestListReveal(saved.id)
       if (background?.pathname === '/items' && window.history.state?.idx > 0) navigate(-1)
       else navigate('/items', { replace: true })
     } catch (e) {
@@ -360,7 +383,7 @@ export default function ItemFormPage() {
   const content = (
     <div>
       <PageHeader
-        title="新增物品"
+        title={status === 'wishlist' ? '新增心愿' : '新增物品'}
         onBack={handleBack}
         backLabel="取消"
         right={
@@ -380,7 +403,7 @@ export default function ItemFormPage() {
       />
 
       <div className="flex flex-col gap-4 px-4 pt-4 sm:px-7">
-        <ItemMediaEditor iconAssetId={iconAssetId} iconUrl={iconUrl} onCover={setIconAssetId}
+        <ItemMediaEditor iconAssetId={iconAssetId} iconUrl={iconUrl} onCover={setSelectedCover}
           categories={categories} categoryId={categoryId} photoAssetIds={photoAssetIds} onPhotos={setPhotoAssetIds}
           assetUrls={assetUrls} onAsset={asset => setPendingAssets(previous => [...previous, asset])}
           onRecognize={() => setRecognitionOpen(true)} onBusyChange={setMediaBusy} onError={show}>
@@ -392,10 +415,20 @@ export default function ItemFormPage() {
           placeholder="物品描述" rows={note.includes('\n') ? 3 : 1}
           className="field-control min-h-11 w-full resize-none rounded-control bg-surface px-4 py-3 text-body text-ink-primary placeholder:text-ink-tertiary sm:resize-y"/>
         <div className="grid grid-cols-2 gap-3">
-          <FieldTile label="分类" value={categoryLabel} symbol="⌂" onClick={() => setCategoryOpen(true)}/>
-          <FieldTile label="状态" value={chosenStatusLabel} symbol="✓" onClick={() => setStatusOpen(true)}/>
-          {status !== 'wishlist' && <FieldTile label="购买来源" value={purchasePlatform ? platformLabel(purchasePlatform) : '请选择'} symbol="▣" onClick={() => setSourceOpen(true)}/>}
+          <FieldTile label="分类" value={categoryLabel} symbol="category" onClick={() => {
+            setRootId(chosenCategory?.parentId ?? chosenCategory?.id ?? roots[0]?.id ?? null)
+            setPendingCategory(chosenCategory?.id ?? null)
+            setCategoryOpen(true)
+          }}/>
+          <FieldTile label="状态" value={chosenStatusLabel} symbol={status === 'wishlist' ? 'wishlist' : 'owned'} onClick={() => setStatusOpen(true)}/>
+          {status !== 'wishlist' && <FieldTile label="购买来源" value={purchasePlatform ? platformLabel(purchasePlatform) : '请选择'} symbol="platform" onClick={() => {
+            setPendingPlatform(purchasePlatform)
+            setSourceOpen(true)
+          }}/>}
         </div>
+        {status === 'wishlist' && (priceText || purchaseDate || additionalCostText || purchasePlatform || usageCount !== null) &&
+          <p role="status" className="text-caption text-ink-secondary">心愿不保存已填的购买和使用信息。切回「持有」可继续填写。</p>}
+        <StorageLocationField value={containerPath} onChange={setContainerPath} />
         <section className="rounded-card bg-surface px-4 pb-2">
           <FormRow>
             <button type="button" aria-expanded={tagEntryOpen} onClick={() => setTagEntryOpen(!tagEntryOpen)}
@@ -411,7 +444,7 @@ export default function ItemFormPage() {
             </div>
             {tagEntryOpen && <div className="mt-3 flex gap-2">
               <input
-                value={newTagName}
+                ref={tagInput} aria-label="新建标签" disabled={addingTag} value={newTagName}
                 onChange={(e) => setNewTagName(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
@@ -425,7 +458,7 @@ export default function ItemFormPage() {
               <button
                 type="button"
                 onClick={() => void handleAddTag()}
-                disabled={!newTagName.trim()}
+                disabled={addingTag || !newTagName.trim()}
                 className={`h-11 shrink-0 rounded-control px-4 text-secondary transition-colors ${
                   newTagName.trim()
                     ? 'bg-accent-soft font-medium text-accent active:opacity-70'
@@ -435,13 +468,15 @@ export default function ItemFormPage() {
                 添加
               </button>
             </div>}
+            {newTagName.trim() && <p className="mt-2 text-caption text-ink-secondary" role="status">新标签还没添加，请点「添加」或清空输入。</p>}
           </FormRow>
         </section>
 
-        <QuantityPriceFields currency={currency} setCurrency={setCurrency} quantity={quantity} setQuantity={setQuantity} priceText={priceText}
-          setPriceText={value => handleAmountChange(value, setPriceText)} priceIsTotal={priceIsTotal}
+        <QuantityPriceFields currency={currency} setCurrency={setCurrency} quantity={quantityText} setQuantity={setQuantityText} priceText={priceText}
+          setPriceText={setPriceText} priceIsTotal={priceIsTotal}
           setPriceIsTotal={setPriceIsTotal} includePrice={status !== 'wishlist'} />
         {status !== 'wishlist' && <>
+          {priceError && <p role="alert" className="text-secondary text-danger">{priceError}</p>}
           {subtotal !== null && <GroupCard title="价格明细"><FormRow>
             <dl className="space-y-2 text-secondary text-ink-secondary">
               <div className="flex justify-between"><dt>{priceIsTotal ? '总价' : '单价'}</dt><dd>{formatCents(parsePriceInput(priceText)!, currency)}</dd></div>
@@ -482,21 +517,15 @@ export default function ItemFormPage() {
               <RowLabel label="附加花费" hint="配件 / 维修 / 升级" />
               <div className="field-shell flex h-11 items-center gap-2 rounded-control bg-surface-sunken px-3">
                 <span className="text-body text-ink-tertiary">{CURRENCY_SYMBOLS[currency]}</span>
-                <input aria-label="附加花费" value={additionalCostText} onChange={event => handleAmountChange(event.target.value, setAdditionalCostText)}
+                <input aria-label="附加花费" value={additionalCostText} onChange={event => setAdditionalCostText(event.target.value)}
                   placeholder="0.00" inputMode="decimal" className={`num min-w-0 flex-1 ${bareInputClass}`} />
               </div>
             </FormRow>
+            {extraError && <p role="alert" className="px-4 pb-3 text-secondary text-danger">{extraError}</p>}
             <FormRow>
-              <label className="form-toggle !mt-0 !border-0 !pt-0"><span>启用按次成本计算</span>
-                <input role="switch" type="checkbox" checked={usageCount !== null} onChange={event => setUsageCount(event.target.checked ? 0 : null)}/></label>
-              {usageCount !== null && <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                <label className="text-secondary text-ink-secondary">使用次数 <input type="number" min="0" max="999999"
-                  inputMode="numeric" value={usageCount} onFocus={event => event.target.select()} onChange={event => {
-                    const n = Number(event.target.value)
-                    if (Number.isInteger(n) && n >= 0 && n <= 999999) setUsageCount(n)
-                  }} className="ml-1 w-20 rounded-control bg-surface-sunken p-2 text-base text-ink-primary" /></label>
-                {previewTotalCents !== null && usageCount > 0 && <span className="text-secondary text-accent">{formatCents(previewTotalCents / usageCount, currency)} / 次</span>}
-              </div>}
+              <DetailUsageFields value={usageCount} onChange={setUsageCount} />
+              {previewTotalCents !== null && usageCount && /^\d{1,6}$/.test(usageCount) && Number(usageCount) > 0 &&
+                <span className="text-secondary text-accent">{formatCents(previewTotalCents / Number(usageCount), currency)} / 次</span>}
             </FormRow>
 
             {/* 实时预览：总投入 / 已持有天数 / 日均使用成本 */}
@@ -534,13 +563,7 @@ export default function ItemFormPage() {
           <DateField label="到期时间" value={expiresOn} onChange={setExpiresOn}/>
         </FormRow></GroupCard>
         <div className="rounded-card bg-surface p-4">
-          <div className="flex justify-between text-label text-danger"><span>♥ 心愿度</span><output aria-live="polite">{wishRating}/5</output></div>
-          <div role="group" aria-label="心愿度" className="mt-2 grid grid-cols-5">
-            {[1,2,3,4,5].map(score => <button key={score} type="button" aria-label={`心愿度 ${score} 分`} aria-pressed={wishRating === score}
-              onClick={() => setWishRating(wishRating === score ? 0 : score)} className="flex min-h-12 items-center justify-center text-danger">
-              <svg width="28" height="28" viewBox="0 0 24 24" fill={score <= wishRating ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M12 21S2.5 15.3 2.5 8.5a5 5 0 0 1 9.5-2 5 5 0 0 1 9.5 2C21.5 15.3 12 21 12 21Z"/></svg>
-            </button>)}
-          </div>
+          <WishRating label="心愿度" value={wishRating} onChange={setWishRating} />
         </div>
 
         {/* ---------- 底部动作区：主操作拇指可达，取消是次操作；危险操作不进表单 ---------- */}
@@ -551,7 +574,7 @@ export default function ItemFormPage() {
             disabled={!canSave}
             className={`flex h-12 items-center justify-center gap-2 rounded-control text-body font-medium transition-all duration-150 ${
               canSave
-                ? 'bg-accent text-ink-inverse shadow-card active:scale-[0.98] active:opacity-80'
+                ? 'bg-accent text-ink-inverse shadow-card motion-safe:active:scale-[0.98] active:opacity-80'
                 : 'bg-surface-sunken text-ink-faint'
             }`}
           >
@@ -559,7 +582,7 @@ export default function ItemFormPage() {
               <circle cx="12" cy="12" r="9" />
               <path d="m8.5 12.5 2.5 2.5 4.5-5" />
             </svg>
-            添加物品
+            {status === 'wishlist' ? '添加心愿' : '添加物品'}
           </button>
           <button
             type="button"
@@ -572,8 +595,8 @@ export default function ItemFormPage() {
       </div>
 
       <ModalSheet open={statusOpen} label="物品状态" variant="picker" size="compact" onClose={() => setStatusOpen(false)}>
-        <div className="p-5"><h2 className="mb-3 text-section">物品状态</h2>
-          <div className="flex gap-2">{(['owned','wishlist'] as const).map(value => <ChipButton key={value} label={ITEM_STATUS_LABELS[value]} selected={status === value}
+        <div className="p-5"><h2 tabIndex={-1} data-modal-autofocus className="mb-4 text-section outline-none">物品状态</h2>
+          <div className="grid grid-cols-2 gap-2">{(['owned','wishlist'] as const).map(value => <ChipButton key={value} label={ITEM_STATUS_LABELS[value]} selected={status === value}
             onClick={() => {setStatus(value); setStatusOpen(false)}} />)}</div>
         </div>
       </ModalSheet>
@@ -581,31 +604,43 @@ export default function ItemFormPage() {
       <ModalSheet open={categoryOpen} onClose={() => setCategoryOpen(false)} label="分类" variant="picker">
         <header className="flex min-h-14 items-center justify-between border-b border-line px-4">
           <h2 tabIndex={-1} data-modal-autofocus className="text-section text-ink-primary outline-none">分类</h2>
-          <button type="button" onClick={() => setCategoryOpen(false)} className="min-h-11 rounded-pill px-4 text-secondary text-accent">完成</button>
+          <button type="button" disabled={!pendingCategory || !categories.some(c => c.id === pendingCategory)}
+            onClick={() => {setCategoryId(pendingCategory); setCategoryOpen(false)}}
+            className="min-h-11 rounded-pill px-4 text-secondary text-accent disabled:opacity-40">完成</button>
+          <button type="button" onClick={() => setCategoryOpen(false)} className="order-first min-h-11 px-4 text-secondary text-ink-secondary">取消</button>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto p-4 pb-[calc(24px+env(safe-area-inset-bottom))]">
-          <div className="grid grid-cols-3 gap-2">
-            {roots.map(category => <button key={category.id} type="button" aria-pressed={rootId === category.id} className={`choice-chip flex min-h-20 flex-col items-center justify-center gap-2 rounded-control border p-2 text-caption ${rootId === category.id ? 'border-accent-line bg-accent-soft text-accent' : 'border-line bg-surface text-ink-secondary'}`}
-              onClick={() => { setRootId(category.id); setCategoryId(childrenOf(categories, category.id).length > 0 ? null : category.id) }}>
-              <CategoryIconTile category={category} size={28} />{category.name}
+          <div className="category-options">
+            {roots.map(category => <button key={category.id} type="button" aria-pressed={rootId === category.id}
+              className="choice-chip category-option flex min-h-20 flex-col items-center justify-center gap-1 px-1 py-2 text-caption"
+              onClick={() => {
+                if (category.id === rootId) return
+                setRootId(category.id)
+                setPendingCategory(chosenCategory?.parentId === category.id ? chosenCategory.id : category.id)
+              }}>
+              <img src={getIconPath(category.iconKey ?? 'other')} width="36" height="36" alt="" draggable={false}/>
+              {category.name}
+              <svg className="selection-mark" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m4.5 8 2.4 2.4 4.6-5"/></svg>
             </button>)}
           </div>
-          {childCategories.length > 0 && <div className="mt-4 grid grid-cols-2 gap-2" role="group" aria-label="子分类">
-            {childCategories.map(category => <ChipButton key={category.id} label={category.name} selected={categoryId === category.id} quiet onClick={() => setCategoryId(category.id)} />)}
+          {childCategories.length > 0 && <div className="mt-5 grid grid-cols-2 gap-2" role="group" aria-label="子分类">
+            <p className="col-span-2 mb-1 px-1 text-label text-ink-tertiary">子分类</p>
+            <ChipButton label="直接归入大类" selected={pendingCategory === rootId} onClick={() => setPendingCategory(rootId)} />
+            {childCategories.map(category => <ChipButton key={category.id} label={category.name} selected={pendingCategory === category.id} onClick={() => setPendingCategory(category.id)} />)}
           </div>}
-          {rootId && !categoryId && childCategories.length > 0 && <p className="mt-3 text-caption text-ink-tertiary">请选择子分类</p>}
         </div>
       </ModalSheet>
 
       <ModalSheet open={sourceOpen} onClose={() => setSourceOpen(false)} label="购买来源" variant="picker" size="compact">
         <header className="flex min-h-14 items-center justify-between border-b border-line px-4">
           <h2 tabIndex={-1} data-modal-autofocus className="text-section text-ink-primary outline-none">购买来源</h2>
-          <button type="button" onClick={() => setSourceOpen(false)} className="min-h-11 rounded-pill px-4 text-secondary text-accent">完成</button>
+          <button type="button" onClick={() => {setPurchasePlatform(pendingPlatform); setSourceOpen(false)}} className="min-h-11 rounded-pill px-4 text-secondary text-accent">完成</button>
+          <button type="button" onClick={() => setSourceOpen(false)} className="order-first min-h-11 px-4 text-secondary text-ink-secondary">取消</button>
         </header>
         <div className="min-h-0 overflow-y-auto p-4 pb-[calc(24px+env(safe-area-inset-bottom))]">
-          <div className="grid grid-cols-3 gap-2">
-            {([null, ...PURCHASE_PLATFORMS] as const).map(platform => <button key={platform ?? 'none'} type="button" aria-pressed={purchasePlatform === platform}
-              onClick={() => setPurchasePlatform(platform)} className={`choice-chip min-h-16 rounded-control border p-2 text-caption ${purchasePlatform === platform ? 'border-accent-line bg-accent-soft text-accent' : 'border-line bg-surface text-ink-secondary'}`}>{platform ? platformLabel(platform) : '未填写'}</button>)}
+          <div className="purchase-options">
+            {([null, ...PURCHASE_PLATFORMS] as const).map(platform => <button key={platform ?? 'none'} type="button" aria-pressed={pendingPlatform === platform}
+              onClick={() => setPendingPlatform(platform)} className="choice-chip choice-tick min-h-12 rounded-control py-2 text-secondary">{platform ? platformLabel(platform) : '未填写'}</button>)}
           </div>
         </div>
       </ModalSheet>

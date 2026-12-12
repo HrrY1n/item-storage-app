@@ -13,7 +13,7 @@ import {
 } from '../features/data/hooks'
 import { frequentTags, itemsWithTag } from '../features/data/viewModels'
 import TagChip from '../components/TagChip'
-import { ObjectPlate } from '../components/ItemCard'
+import { ItemLine } from '../components/ItemCard'
 import EmptyState from '../components/EmptyState'
 
 const RECENT_KEY = 'pil.recentSearches'
@@ -39,8 +39,10 @@ function persistRecent(list: string[]) {
 }
 
 export default function SearchPage() {
+  const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
   const tagParam = searchParams.get('tag')
+  const showAll = searchParams.get('all') === '1'
 
   const items = useItems()
   const categories = useCategories()
@@ -90,30 +92,37 @@ export default function SearchPage() {
   if (!ready) {
     return <div className="pt-[calc(16px+env(safe-area-inset-top))]" />
   }
+  const iconOf = (item: Item) => assetMap.get(item.iconAssetId) ?? '/icons/items/other.webp'
 
   return (
-    <div>
-      {/* 搜索框：页面绝对视觉中心 */}
-      <div className="chrome sticky top-0 z-10 border-b border-line px-5 pb-3 pt-[calc(16px+env(safe-area-inset-top))]">
-        <form
+    <div className="px-4 sm:px-7">
+      <div className="sticky top-0 z-10 -mx-4 bg-canvas px-4 pb-2 pt-[calc(18px+env(safe-area-inset-top))]">
+        <form role="search"
           onSubmit={(e) => {
             e.preventDefault()
             rememberQuery(input)
             e.currentTarget.querySelector<HTMLInputElement>('input[type="search"]')?.blur()
           }}
         >
-          <SearchField autoFocus value={input} placeholder="搜索物品、标签或分类……" onChange={value => {
+          <SearchField value={input} placeholder="搜索名称、位置或标签" onChange={value => {
             setInput(value)
             if (tagParam) setSearchParams({})
           }} />
         </form>
       </div>
 
-      <div className="px-5">
+      <div onClickCapture={event => {
+        // WebKit 点链接时可能仍聚焦输入框。打开面板前把焦点交给实际入口，
+        // 这样原生 dialog 和 ModalLayer 都会返回该入口，键盘不会再被唤起。
+        if (!document.activeElement?.matches('input[type="search"]')) return
+        if (event.target instanceof Element) {
+          event.target.closest<HTMLElement>('a, button')?.focus({ preventScroll: true })
+        }
+      }}>
         {/* 标签筛选模式 */}
         {activeTag && (
           <div className="pt-2">
-            <div className="mb-3 flex items-center gap-2">
+            <div className="mb-3 flex flex-wrap items-center gap-2">
               <TagChip name={activeTag.name} selected onClick={() => setSearchParams({})} />
               <span className="text-caption text-ink-tertiary">
                 {tagResults.length} 件 · 点击标签取消筛选
@@ -124,24 +133,32 @@ export default function SearchPage() {
                 item,
                 matchedVia: categoryPath(categories, item.categoryId),
               }))}
-              iconOf={(item) => assetMap.get(item.iconAssetId) ?? '/icons/items/other.webp'}
+              iconOf={iconOf}
             />
           </div>
         )}
 
         {/* 初始状态 */}
-        {!activeTag && !query.trim() && (
-          <div className="pt-3">
-            <p className="text-label text-ink-tertiary">试试搜索名称、标签、分类或备注</p>
-
+        {showAll && !activeTag && !query.trim() && (
+          <section className="pt-2">
+            <div className="mb-2 flex items-center justify-between">
+              <h1 className="text-section">全部物品 · {items.length}</h1>
+              <Link to="/" replace className="flex min-h-11 items-center text-secondary text-accent">返回概览</Link>
+            </div>
+            <ResultRows rows={items.map(item => ({ item, matchedVia: categoryPath(categories, item.categoryId) }))}
+              iconOf={iconOf} />
+          </section>
+        )}
+        {!showAll && !activeTag && !query.trim() && (
+          <div className="space-y-5 pt-2">
             {recent.length > 0 && (
-              <section className="mt-7">
-                <div className="mb-3 flex items-baseline justify-between">
-                  <h2 className="text-label text-ink-tertiary">最近搜索</h2>
+              <section aria-label="最近搜索">
+                <div className="mb-1 flex items-center justify-between">
+                  <h2 className="text-section text-ink-primary">最近搜索</h2>
                   <button
                     type="button"
                     onClick={clearRecent}
-                    className="text-caption text-ink-faint transition-opacity active:opacity-50"
+                    className="min-h-11 min-w-11 text-right text-secondary text-accent transition-opacity active:opacity-50"
                   >
                     清除
                   </button>
@@ -155,13 +172,13 @@ export default function SearchPage() {
                         setInput(q)
                         setQuery(q)
                       }}
-                      className="flex min-h-[32px] items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-caption text-ink-secondary transition-colors active:bg-surface-sunken"
+                      className="choice-chip flex min-h-11 min-w-0 max-w-full items-center gap-2 rounded-control px-3 py-2 text-left text-secondary"
                     >
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-ink-faint">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-ink-tertiary">
                         <circle cx="12" cy="12" r="9" />
                         <path d="M12 7.5V12l3 2" />
                       </svg>
-                      {q}
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{q}</span>
                     </button>
                   ))}
                 </div>
@@ -169,8 +186,8 @@ export default function SearchPage() {
             )}
 
             {frequent.length > 0 && (
-              <section className="mt-7">
-                <h2 className="mb-3 text-label text-ink-faint">常用标签</h2>
+              <section aria-label="常用标签">
+                <h2 className="mb-2 text-section text-ink-primary">常用标签</h2>
                 <div className="flex flex-wrap gap-2">
                   {frequent.map((tag) => (
                     <TagChip key={tag.id} name={tag.name} onClick={() => setSearchParams({ tag: tag.id })} />
@@ -178,29 +195,44 @@ export default function SearchPage() {
                 </div>
               </section>
             )}
+            {!recent.length && items.length > 0 && (
+              <section aria-label="最近添加">
+                <h2 className="mb-2 text-section text-ink-primary">最近添加</h2>
+                <ResultRows rows={items.slice(0, 3).map(item => ({ item, matchedVia: categoryPath(categories, item.categoryId) }))}
+                  iconOf={iconOf} />
+              </section>
+            )}
+            {!recent.length && !items.length && (
+              <EmptyState title="还没有物品" subtitle="新增后，就能按名称或位置查找" browseCategories />
+            )}
+            {recent.length > 0 && (
+              <p className="text-secondary text-ink-tertiary">用空格组合关键词，如「书房 耳机」。</p>
+            )}
           </div>
         )}
 
         {/* 有结果 */}
         {!activeTag && query.trim() && results.length > 0 && (
           <div className="pt-3">
-            <p className="mb-3 text-label text-ink-faint">
+            <p className="mb-3 text-secondary text-ink-secondary">
               <span className="num">{results.length}</span> 个结果
             </p>
             <ResultRows
               rows={results}
-              iconOf={(item) => assetMap.get(item.iconAssetId) ?? '/icons/items/other.webp'}
+              iconOf={iconOf}
               onSelect={() => rememberQuery(query)}
             />
           </div>
         )}
 
         {/* 无结果 */}
-        {!activeTag && query.trim() && results.length === 0 && (
-          <EmptyState
-            title={`没有找到「${query.trim()}」`}
-            subtitle="换个关键词试试，比如物品名称、标签或分类"
-          />
+        {!activeTag && query.trim() && query === input && results.length === 0 && (
+          <div className="px-1 pt-5 text-center">
+            <p role="status" className="text-section text-ink-primary">没有找到匹配的物品</p>
+            <p className="mb-3 mt-1 text-secondary text-ink-tertiary">已搜索持有、心愿和处置物品</p>
+            <Link to="/items/new" state={{itemBackground: location, initialName: query.trim()}}
+              className="inline-flex min-h-12 items-center rounded-pill bg-accent px-5 text-secondary font-medium text-ink-inverse active:opacity-80">用这个名称新增物品</Link>
+          </div>
         )}
       </div>
     </div>
@@ -218,29 +250,20 @@ function ResultRows({
 }) {
   const location = useLocation()
   return (
-    <div className="divide-y divide-line-inner overflow-hidden rounded-surface border border-line bg-surface shadow-card">
-      {rows.map(({ item, matchedVia }) => (
-        <Link
-          key={item.id}
-          to={`/items/${item.id}`}
-          state={{ itemBackground: location }}
-          onClick={onSelect}
-          className="group flex min-h-[72px] items-center gap-3.5 px-4 py-3 transition-colors active:bg-surface-sunken sm:hover:bg-surface-sunken"
-        >
-          <ObjectPlate
-            src={iconOf(item)}
-            alt={item.name}
-            className="h-12 w-12 shrink-0 rounded-control border border-line-inner"
-          />
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-item text-ink-primary">{item.name}</p>
-            <p className="mt-1 truncate text-caption text-ink-tertiary">{matchedVia}</p>
-          </div>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-ink-faint transition-transform duration-300 ease-out-quint group-active:translate-x-0.5 sm:group-hover:translate-x-0.5">
-            <path d="m9 6 6 6-6 6" />
-          </svg>
-        </Link>
-      ))}
+    <div className="divide-y divide-line-inner overflow-hidden rounded-surface bg-surface shadow-card">
+      {rows.map(({ item, matchedVia }) => {
+        const explanation = item.containerPath
+          ? matchedVia.split(' · ').filter(part => part !== '位置 ' + item.containerPath).join(' · ')
+          : matchedVia
+        return (
+          <Link key={item.id} to={`/items/${item.id}`} state={{ itemBackground: location }}
+            onClick={onSelect} className="block transition-colors active:bg-surface-sunken sm:hover:bg-surface-sunken">
+            <ItemLine item={item} iconUrl={iconOf(item)} showStatus>
+              {explanation && <p className="mt-1 text-caption text-ink-tertiary [overflow-wrap:anywhere]">{explanation}</p>}
+            </ItemLine>
+          </Link>
+        )
+      })}
     </div>
   )
 }

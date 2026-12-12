@@ -82,8 +82,15 @@ describe('itemRepository → outbox', () => {
     expect((await db.items.get(item.id))?.deletedAt).toBeTruthy()
   })
 
-  it('restoreToOwned（心愿→持有 / 恢复持有）也入队 —— 这是最容易漏的写入点', async () => {
+  it('转持有、处置、恢复持有均替换对应物品的旧待同步条目', async () => {
     const item = await itemRepository.create({ ...baseInput, status: 'wishlist' })
+    let queueId = (await syncRepository.listQueue())[0].id
+    const expectRequeued = async () => {
+      const queue = await syncRepository.listQueue()
+      expect(queue).toEqual([expect.objectContaining({ entity: 'item', entityId: item.id })])
+      expect(queue[0].id).not.toBe(queueId)
+      queueId = queue[0].id
+    }
     await itemRepository.convertToOwned(item.id, {
       purchaseDate: '2026-01-01',
       purchasePriceCents: null,
@@ -91,14 +98,14 @@ describe('itemRepository → outbox', () => {
       purchasePlatform: null,
       warrantyExpiresAt: null,
     })
-    expect(await queueIds()).toEqual([`item:${item.id}`])
-
-    await itemRepository.softDelete(item.id)
-    await db.items.update(item.id, { deletedAt: null })
-    // restoreToOwned 需要 active 记录
-    await syncRepository.clearQueue()
+    await expectRequeued()
+    const owned = (await itemRepository.getActive(item.id))!
+    await itemRepository.dispose(item.id, {
+      disposedAt: '2026-01-02', disposalMethod: 'retired', salePriceCents: null, disposalNote: null,
+    }, owned.updatedAt)
+    await expectRequeued()
     await itemRepository.restoreToOwned(item.id)
-    expect(await queueIds()).toEqual([`item:${item.id}`])
+    await expectRequeued()
   })
 
   it('业务写入失败时，outbox 不会被写入（原子性）', async () => {

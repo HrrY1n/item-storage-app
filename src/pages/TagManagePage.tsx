@@ -90,7 +90,7 @@ export default function TagManagePage() {
               }
             }}
             placeholder="新增标签，如：冬季"
-            className="h-12 min-w-0 flex-1 rounded-control border border-line bg-surface px-4 text-[16px] text-ink-primary shadow-card outline-none transition-colors placeholder:text-ink-faint focus:border-line-strong"
+            className="field-control h-12 min-w-0 flex-1 rounded-control bg-surface px-4 text-[16px] text-ink-primary shadow-card outline-none transition-colors placeholder:text-ink-faint"
           />
           <button
             type="button"
@@ -160,7 +160,7 @@ export default function TagManagePage() {
           onChange={(e) => setRenameValue(e.target.value)}
           autoFocus
           placeholder="新名称"
-          className="h-12 w-full rounded-control border border-line bg-surface px-4 text-[16px] text-ink-primary outline-none transition-colors placeholder:text-ink-faint focus:border-line-strong"
+          className="field-control h-12 w-full rounded-control bg-surface px-4 text-[16px] text-ink-primary outline-none transition-colors placeholder:text-ink-faint"
         />
         <button
           type="button"

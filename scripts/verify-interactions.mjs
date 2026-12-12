@@ -109,6 +109,54 @@ async function connect(url) {
   return new Session(ws)
 }
 
+// Text fields can match :focus-visible even after a tap. Measure the one
+// painted surface (the enclosing shell, or the input itself) in both states.
+async function checkFieldFocus(page, selector, label) {
+  const target = `document.querySelector(${JSON.stringify(selector)})`
+  const surface = `(${target}.closest('.field-shell') || ${target})`
+  const settled = `${surface}.getAnimations().length === 0`
+  await page.until(settled)
+  const before = await page.ev(`(() => {
+    const s = getComputedStyle(${surface})
+    return { edge: s.borderTopColor, fill: s.backgroundColor }
+  })()`)
+  await page.click(selector)
+  await page.until(`document.activeElement === ${target} && ${settled}`)
+  await page.check(label + ' has a visible focus change, accent caret and no second ring', `(() => {
+    const input = ${target}, field = ${surface}, old = ${JSON.stringify(before)}
+    const style = getComputedStyle(field), text = getComputedStyle(input)
+    const probe = document.createElement('span')
+    probe.style.color = 'var(--color-accent)'
+    field.parentElement.append(probe)
+    const caret = getComputedStyle(probe).color
+    probe.remove()
+    return style.borderTopColor !== old.edge && style.backgroundColor !== old.fill &&
+      text.caretColor === caret && style.borderTopColor !== caret &&
+      style.borderTopStyle === 'solid' && parseFloat(style.borderTopWidth) <= 1 &&
+      style.outlineStyle === 'none' && text.outlineStyle === 'none' &&
+      (field === input || (text.boxShadow === 'none' && text.borderTopWidth === '0px')) &&
+      !style.boxShadow.includes('inset') && !style.boxShadow.includes('0px 0px 0px')
+  })()`)
+}
+
+// Measuring the text itself catches a clipped last digit even on cards with overflow-hidden.
+async function checkMetrics(page, selector, label, amounts) {
+  await page.ev('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+  await page.check(label, `(() => {
+    const groups = [...document.querySelectorAll('${selector}')]
+    const values = groups.flatMap(group => [...group.querySelectorAll('.num')].map(el => el.textContent))
+    return ${JSON.stringify(amounts)}.every(value => values.includes(value)) && groups.every(group => {
+      const bounds = group.getBoundingClientRect()
+      return group.scrollWidth <= group.clientWidth + 1 && [...group.querySelectorAll('p')].every(p => {
+        const text = document.createRange()
+        text.selectNodeContents(p)
+        const r = text.getBoundingClientRect()
+        return text.getClientRects().length === 1 && r.width > 0 && r.left >= bounds.left - 1 && r.right <= bounds.right + 1
+      })
+    })
+  })()`)
+}
+
 await mkdir(OUT, { recursive: true })
 const version = await (await fetch(`${CDP}/json/version`)).json()
 const browser = await connect(version.webSocketDebuggerUrl)
@@ -143,7 +191,8 @@ try {
     for (let i=0;i<18;i++) await itemRepository.create({
       name:'交互样品 '+String(i).padStart(2,'0'), categoryId:category.id, iconAssetId:'preset-other',
       note:'保留的原始备注', tagIds:[], status:'owned', purchaseDate:'2026-01-15',
-      purchasePriceCents:19900, additionalCostCents:null, purchasePlatform:null,
+      purchasePriceCents:i === 1 ? 1234567890123 : 12345, currency:['USD', 'HKD'][i] ?? 'CNY',
+      additionalCostCents:null, purchasePlatform:null,
       warrantyExpiresAt:'2027-01-15', disposedAt:null, disposalMethod:null, salePriceCents:null, disposalNote:null
     });
   })()`)
@@ -153,24 +202,27 @@ try {
     const rows = [...metrics.children].map(cell => cell.lastElementChild.getBoundingClientRect().top);
     return rows.length > 1 && Math.max(...rows) - Math.min(...rows) < 1;
   })()`)
+  for (const width of [375, 320]) {
+    await page.send('Emulation.setDeviceMetricsOverride', { width, height: 667, deviceScaleFactor: 1, mobile: true })
+    await checkMetrics(page, '.item-metrics', 'Card labels, currencies and decimals stay intact at ' + width + 'px', ['¥123.45', 'US$123.45'])
+  }
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
   await page.click('input[aria-label="搜索物品"]')
   await page.send('Input.insertText', { text: '交互样品' })
   await page.check('Search focus reveals a cancel action without replacing the input', `document.querySelector('.search-control').dataset.focused==='true' && !document.querySelector('.search-cancel').inert`)
   await page.click('.search-cancel button')
   await page.check('Cancel leaves the query intact and releases input focus', `document.querySelector('input[aria-label="搜索物品"]').value==='交互样品' && document.activeElement!==document.querySelector('input[aria-label="搜索物品"]')`)
-  await page.click('input[aria-label="搜索物品"]')
-  await page.until(`document.activeElement.closest('.field-shell')?.getAnimations().length === 0`)
-  await page.check('Search shows an accent border without another outline and the clear target is 44px', `(() => {
+  await checkFieldFocus(page, 'input[aria-label="搜索物品"]', 'Search')
+  await page.check('Search clear target is at least 44px', `(() => {
     const input = document.activeElement
     const shell = input.closest('.field-shell')
     const clear = shell.querySelector('button[aria-label="清空"]')
     const hit = clear.getBoundingClientRect()
-    return getComputedStyle(shell).borderTopColor === getComputedStyle(input).caretColor &&
-      getComputedStyle(shell).outlineStyle === 'none' && getComputedStyle(input).outlineStyle === 'none' &&
-      hit.width >= 44 && hit.height >= 44
+    return hit.width >= 44 && hit.height >= 44
   })()`)
   await page.key('Tab', 9)
-  await page.check('Keyboard can move from search input to Clear', `document.activeElement.ariaLabel === '清空'`)
+  await page.check('Keyboard can move from search input to a visibly focused Clear', `document.activeElement.ariaLabel === '清空' &&
+    document.activeElement.matches(':focus-visible') && parseFloat(getComputedStyle(document.activeElement).outlineWidth) >= 2`)
   await page.key('Tab', 9)
   await page.check('Cancel remains available when keyboard focus moves inside search', `document.activeElement.matches('.search-cancel button') && !document.querySelector('.search-cancel').inert`)
   await page.key('Enter', 13)
@@ -187,8 +239,33 @@ try {
   await page.check('Category filter expands a persistent accessible chip strip', `document.querySelector('button[aria-label="分类筛选"]').getAttribute('aria-expanded')==='true' && !document.querySelector('#item-category-filters').inert`)
   await page.until(`document.querySelector('#item-category-filters').clientHeight>35 && document.querySelector('#item-category-filters').getAnimations().length===0 && document.querySelector('.search-cancel').getAnimations().length===0`)
   const fixtureCategory = await page.ev('window.fixtureCategory')
+  const filterLayout = `[...document.querySelectorAll('#item-category-filters .choice-chip')].map(el =>
+    [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight])`
+  const layoutBefore = await page.ev(filterLayout)
   await page.click(`button[data-category-value="${fixtureCategory}"]`)
   await page.until(`document.querySelector('button[aria-label="分类筛选"]').value===${JSON.stringify(fixtureCategory)}`)
+  await page.until(`[...document.querySelectorAll('#item-category-filters .choice-chip')].every(el=>!el.getAnimations().length)`)
+  assert.deepEqual(await page.ev(filterLayout), layoutBefore, 'Filter selection moved adjacent options')
+  await page.check('Both filter rows distinguish selection by fill and a visible checkmark', `(() => {
+    const groups = [...document.querySelectorAll('#item-category-filters [role="group"]')]
+    return groups.length === 2 && groups.every(group => {
+      const [selected] = group.querySelectorAll('[aria-pressed="true"]')
+      const other = group.querySelector('[aria-pressed="false"]')
+      const tick = getComputedStyle(selected, '::after')
+      return group.querySelectorAll('[aria-pressed="true"]').length === 1 &&
+        getComputedStyle(selected).backgroundColor !== getComputedStyle(other).backgroundColor &&
+        tick.content !== 'none' && tick.visibility === 'visible' && parseFloat(tick.borderRightWidth) > 0 &&
+        getComputedStyle(other, '::after').content === 'none' &&
+        selected.clientHeight >= 44 && other.clientHeight >= 44
+    })
+  })()`)
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 667, deviceScaleFactor: 1, mobile: true })
+  await page.click('[aria-label="卡片大小"] button', '小卡片')
+  await page.until(`document.querySelectorAll('[data-density="compact"] .item-metrics').length === 18`)
+  await checkMetrics(page, '.item-metrics', 'Compact cards show the entire long currency amount at 320px', ['US$123.45', 'HK$12345678.9k'])
+  await page.click('[aria-label="卡片大小"] button', '大卡片')
+  await page.until(`document.querySelectorAll('[data-density="large"] .item-metrics').length === 18`)
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
   await page.ev(`for (const [label,value] of [['物品排序','name']]) {
     const select=document.querySelector('select[aria-label="'+label+'"]');
     select.value=value; select.dispatchEvent(new Event('change',{bubbles:true}));
@@ -260,6 +337,18 @@ try {
   await page.check('Disposal closes above detail without closing its parent', `document.querySelectorAll('dialog:modal').length===1 && !!document.querySelector('dialog[aria-label="物品详情"]')`)
   await page.click('dialog[open] button', '删除物品')
   await page.until(`document.querySelectorAll('dialog:modal').length===2`)
+  await page.check('Delete starts with a neutral heading focused', `(() => {
+    const active = document.activeElement, style = getComputedStyle(active)
+    return active.matches('dialog[aria-label="删除此物品？"] h2[data-modal-autofocus]') &&
+      active.tabIndex === -1 && !active.closest('dialog').querySelector('button:focus') &&
+      (style.outlineStyle === 'none' || style.outlineColor === 'rgba(0, 0, 0, 0)')
+  })()`)
+  await page.key('Tab', 9)
+  await page.check('First Tab in a destructive confirmation visibly focuses Cancel', `(() => {
+    const active = document.activeElement, style = getComputedStyle(active)
+    return active.matches('dialog[aria-label="删除此物品？"] button:focus-visible:not([data-danger])') &&
+      active.textContent.trim() === '取消' && style.outlineStyle === 'solid' && parseFloat(style.outlineWidth) >= 2
+  })()`)
   await page.escape()
   await page.check('Delete confirmation cancels above detail', `document.querySelectorAll('dialog:modal').length===1 && listCard.isConnected`)
   await page.ev(`window.detailFrame=document.querySelector('.modal-sheet-panel');detailFrame.scrollTop=180`)
@@ -277,15 +366,17 @@ try {
     const style = getComputedStyle(save)
     return save.matches('button[aria-label="保存"]:focus-visible') && style.outlineStyle === 'solid' && style.outlineOffset === '-3px'
   })()`)
-  await page.click('dialog input[aria-label="物品名称"]')
-  await page.check('Focusing the item name shows only the field border', `(() => {
-    const input = document.activeElement
-    const style = getComputedStyle(input)
-    return input.ariaLabel === '物品名称' && style.outlineStyle === 'none' && style.borderTopColor === style.caretColor
-  })()`)
+  await checkFieldFocus(page, 'dialog input[aria-label="物品名称"]', 'Item name')
   await page.shot('09a-edit-name-focus')
   await page.send('Input.insertText', { text: ' 草稿' })
   await page.ev(`window.nameDraft=document.querySelector('dialog input[aria-label="物品名称"]').value`)
+  await checkFieldFocus(page, 'dialog input[aria-label="购买单价"]', 'Unit price')
+  await page.check('Tapping the price places a caret without selecting the amount', `document.activeElement.value === '123.45' &&
+    document.activeElement.selectionStart === document.activeElement.selectionEnd`)
+  await page.ev('document.activeElement.setSelectionRange(2, 2)')
+  await page.key('Backspace', 8)
+  await page.send('Input.insertText', { text: '8' })
+  await page.check('Editing one digit keeps the other digits and decimal separator', `document.activeElement.value === '183.45'`)
   const longCategory = await page.ev(`(async () => {
     const { categoryRepository } = await import('/src/db/repositories/categoryRepository.ts')
     return (await categoryRepository.create('家庭网络设备与日常办公配件备用收纳分类', fixtureCategory)).id
@@ -296,6 +387,7 @@ try {
   await page.ev(`const source = document.querySelector('select[aria-label="选择购买来源"]'); source.value = 'jd'; source.dispatchEvent(new Event('change', {bubbles:true}));`)
   await page.check('Native source control changes the draft in place', `document.querySelector('select[aria-label="选择购买来源"]').value==='jd' && document.querySelector('input[aria-label="物品名称"]').value===nameDraft`)
   await page.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 844, deviceScaleFactor: 1, mobile: true })
+  await checkMetrics(page, 'dialog .detail-metrics', 'The 320px edit header keeps full amounts and labels', ['¥183.45'])
   await page.ev(`document.querySelector('select[aria-label="选择分类"]').closest('section').scrollIntoView({block:'center',behavior:'instant'})`)
   await page.ev('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
   await page.check('The complete category path wraps at 320px and the native control covers its row', `(() => {

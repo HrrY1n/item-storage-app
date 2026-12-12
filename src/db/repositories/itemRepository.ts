@@ -1,12 +1,15 @@
 import { readItemInventory, MAX_QUANTITY, type ItemInventory } from '../../domain/itemInventory'
-import { calculateTotalCostCents } from '../../domain/purchase'
+import { calculateTotalCostCents, todayString } from '../../domain/purchase'
+import { validateWarranty } from '../../domain/warranty'
 import type { Asset } from '../../domain/types'
 import { ulid } from 'ulid'
 import { db } from '../db'
 import { markSyncDirty } from '../syncDirty'
 import { syncRepository } from './syncRepository'
 import type { DisposalMethod, Item, ItemStatus, PurchasePlatform } from '../../domain/types'
-import { restoreToOwnedFields, sanitizeLifecycle } from '../../domain/lifecycle'
+import {
+  isDisposalMethod, restoreToOwnedFields, sanitizeLifecycle, statusOf, validateDisposal, type LifecycleInput,
+} from '../../domain/lifecycle'
 
 /**
  * Item repository —— 唯一直接操作 items / itemTags 表的地方。
@@ -49,7 +52,7 @@ function lifeFields(input: ItemInput) {
   })
 }
 
-function inventoryFields(input: ItemInput, existing?: Item): ItemInventory {
+function inventoryFields(input: ItemInput | Item, existing?: Item): ItemInventory {
   const inventory = readItemInventory(input)
   if (!inventory || inventory.recordKind) throw new Error('数量、心愿程度或照片列表无效')
   const quantity = inventory.quantity ?? existing?.quantity ?? 1
@@ -58,6 +61,43 @@ function inventoryFields(input: ItemInput, existing?: Item): ItemInventory {
     throw new Error('总金额超出可记录范围')
   }
   return inventory
+}
+
+type PurchaseFields = Pick<Item, 'purchaseDate' | 'purchasePriceCents' | 'additionalCostCents' | 'purchasePlatform' | 'warrantyExpiresAt'>
+interface DisposalFields {
+  disposedAt: string
+  disposalMethod: DisposalMethod
+  salePriceCents: number | null
+  disposalNote: string | null
+}
+
+// 连续两次修改即便发生在同一毫秒，也不能复用面板打开时读到的版本。
+function nextUpdatedAt(previous: string): string {
+  const prior = Date.parse(previous)
+  const now = Date.now()
+  return new Date(prior >= now ? prior + 1 : now).toISOString()
+}
+
+/** 只写生命周期和本次明确提交的购买字段，不从旧快照重写物品或标签。 */
+async function changeLifecycle(
+  id: string,
+  from: ItemStatus,
+  expectedUpdatedAt: string | undefined,
+  prepare: (item: Item) => LifecycleInput & Partial<PurchaseFields>,
+): Promise<void> {
+  await db.transaction('rw', [db.items, db.syncQueue], async tx => {
+    const item = await db.items.get(id)
+    if (!item || !notDeleted(item)) throw new Error('物品不存在或已删除，请重新打开物品详情')
+    if (statusOf(item) !== from || (expectedUpdatedAt !== undefined && expectedUpdatedAt !== item.updatedAt)) {
+      throw new Error('物品已更新，请重新打开物品详情后再操作')
+    }
+    if (!item.name.trim()) throw new Error('名称不能为空')
+    const patch = prepare(item)
+    inventoryFields({ ...item, ...patch })
+    await db.items.update(id, { ...patch, updatedAt: nextUpdatedAt(item.updatedAt) })
+    await syncRepository.enqueueWithTx('item', id, tx)
+  })
+  markSyncDirty()
 }
 
 async function saveDraftAssets(input: ItemInput, existing?: Item) {
@@ -80,7 +120,7 @@ export const itemRepository = {
           calculateTotalCostCents(item.purchasePriceCents, item.additionalCostCents, quantity, item.purchasePriceIsTotal) === null) {
         throw new Error('总金额超出可记录范围')
       }
-      await db.items.update(id, { quantity, updatedAt: new Date().toISOString() })
+      await db.items.update(id, { quantity, updatedAt: nextUpdatedAt(item.updatedAt) })
       await syncRepository.enqueueWithTx('item', id, tx)
     })
     markSyncDirty()
@@ -145,7 +185,6 @@ export const itemRepository = {
   async update(id: string, input: ItemInput): Promise<void> {
     const name = input.name.trim()
     if (!name) throw new Error('名称不能为空')
-    const now = new Date().toISOString()
     const life = lifeFields(input)
     await db.transaction('rw', [db.items, db.assets, db.itemTags, db.syncQueue], async (tx) => {
       const existing = await db.items.get(id)
@@ -167,7 +206,7 @@ export const itemRepository = {
         disposalMethod: life.disposalMethod,
         salePriceCents: life.salePriceCents,
         disposalNote: life.disposalNote,
-        updatedAt: now,
+        updatedAt: nextUpdatedAt(existing.updatedAt),
       })
       // 重写关联：先删后插
       await db.itemTags.where('itemId').equals(id).delete()
@@ -185,52 +224,39 @@ export const itemRepository = {
     return links.map((l) => l.tagId)
   },
 
-  /**
-   * 心愿 → 持有：只改状态与购买信息，**保留原有标签**。
-   * 不删除任何已有字段。
-   */
-  async convertToOwned(id: string, purchase: {
-    purchaseDate: string | null
-    purchasePriceCents: number | null
-    additionalCostCents: number | null
-    purchasePlatform: PurchasePlatform | null
-    warrantyExpiresAt: string | null
-  }): Promise<void> {
-    const item = await this.getActive(id)
-    if (!item) throw new Error('物品不存在')
-    await this.update(id, {
-      name: item.name,
-      categoryId: item.categoryId,
-      iconAssetId: item.iconAssetId,
-      note: item.note,
-      tagIds: await this.tagIdsOf(id),
-      status: 'owned',
-      ...purchase,
-      disposedAt: null,
-      disposalMethod: null,
-      salePriceCents: null,
-      disposalNote: null,
+  async convertToOwned(id: string, purchase: PurchaseFields, expectedUpdatedAt?: string): Promise<void> {
+    await changeLifecycle(id, 'wishlist', expectedUpdatedAt, () => {
+      const { purchaseDate, purchasePriceCents, additionalCostCents, purchasePlatform, warrantyExpiresAt } = purchase
+      const error = validateWarranty(purchaseDate ?? '', warrantyExpiresAt === null
+        ? { kind: 'none' } : { kind: 'date', date: warrantyExpiresAt })
+      if (error) throw new Error(error)
+      if ([purchasePriceCents, additionalCostCents].some(amount => amount !== null && !Number.isSafeInteger(amount))) {
+        throw new Error('购买价格或附加花费无效')
+      }
+      return {
+        ...restoreToOwnedFields(), purchaseDate, purchasePriceCents, additionalCostCents, purchasePlatform, warrantyExpiresAt,
+      }
     })
   },
 
-  /** 恢复为持有：清空全部处置字段，**保留**购买数据；持有天数重新按今天计算 */
-  async restoreToOwned(id: string): Promise<void> {
-    const item = await this.getActive(id)
-    if (!item) throw new Error('物品不存在')
-    const life = restoreToOwnedFields()
-    // Phase 3B：走事务，生命周期变化必须与 outbox 入队原子发生
-    await db.transaction('rw', [db.items, db.syncQueue], async (tx) => {
-      await db.items.update(id, {
-        status: life.status,
-        disposedAt: life.disposedAt,
-        disposalMethod: life.disposalMethod,
-        salePriceCents: life.salePriceCents,
-        disposalNote: life.disposalNote,
-        updatedAt: new Date().toISOString(),
+  async dispose(id: string, result: DisposalFields, expectedUpdatedAt: string): Promise<void> {
+    await changeLifecycle(id, 'owned', expectedUpdatedAt, item => {
+      const { disposedAt, disposalMethod, salePriceCents, disposalNote } = result
+      if (!isDisposalMethod(disposalMethod)) throw new Error('请选择处置方式')
+      const check = validateDisposal({ disposedAt, disposalMethod, salePriceCents, purchaseDate: item.purchaseDate })
+      if (!check.ok) throw new Error(check.error)
+      if (disposedAt > todayString()) throw new Error('处置日期不能晚于今天')
+      if (salePriceCents !== null && !Number.isSafeInteger(salePriceCents)) throw new Error('出售金额无效')
+      return sanitizeLifecycle({
+        status: 'disposed', disposedAt, disposalMethod, salePriceCents,
+        disposalNote: disposalMethod === 'other' ? disposalNote : null,
       })
-      await syncRepository.enqueueWithTx('item', id, tx)
     })
-    markSyncDirty()
+  },
+
+  /** 恢复为持有：清空全部处置字段，保留购买数据。 */
+  async restoreToOwned(id: string, expectedUpdatedAt?: string): Promise<void> {
+    await changeLifecycle(id, 'disposed', expectedUpdatedAt, restoreToOwnedFields)
   },
 
   /**

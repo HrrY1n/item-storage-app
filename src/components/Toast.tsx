@@ -11,6 +11,12 @@ export function useToast() {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current) }, [])
 
+  const dismiss = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = null
+    setMessage(null)
+  }, [])
+
   const show = useCallback((msg: string, duration = 1800) => {
     if (timer.current) clearTimeout(timer.current)
     setMessage(msg)
@@ -27,5 +33,5 @@ export function useToast() {
     </div>
   ) : null
 
-  return { toast, show }
+  return { toast, show, dismiss }
 }

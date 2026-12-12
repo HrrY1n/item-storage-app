@@ -34,7 +34,7 @@ export default function PageHeader({
   right,
   onBack,
   backLabel,
-  backAriaLabel = '返回',
+  backAriaLabel = backLabel ?? '返回',
   floating = false,
   collapsed = true,
 }: Props) {

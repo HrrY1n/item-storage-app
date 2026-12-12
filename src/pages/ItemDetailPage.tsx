@@ -8,21 +8,22 @@ import { itemRepository } from '../db/repositories/itemRepository'
 import { CURRENCY_SYMBOLS } from '../domain/currency'
 import DetailMenu, { DetailMenuItem } from '../components/DetailMenu'
 import { categoryPath } from '../domain/categoryTree'
-import { calculateTotalCostCents, formatCents, formatCentsCompact, formatPurchaseDate, platformLabel, todayString } from '../domain/purchase'
+import { calculateTotalCostCents, formatCents, formatPurchaseDate, platformLabel, todayString } from '../domain/purchase'
 import { dailyCostOf, DISPOSAL_METHOD_LABELS, effectiveCostCents, isDisposed, isOwned, isWishlist, ownershipDaysOf, statusOf, warrantyInfo, warrantyProgressOf } from '../domain/lifecycle'
 import { matchRecognitionCategory } from '../domain/recognition'
 import type { Asset, Category, Item, Tag } from '../domain/types'
-import { detailDraft, buildDetailInput, validateDetailDraft, type DetailDraft } from '../features/ui/detailDraft'
+import { detailDraft, buildDetailInput, latestPurchaseDate, validateDetailDraft, type DetailDraft } from '../features/ui/detailDraft'
 import { detailSections, loadDetailLayout, persistDetailLayout, type DetailLayout, type DetailSection } from '../features/ui/detailLayout'
 import DetailLayoutSheet from '../components/DetailLayoutSheet'
 import DetailShareSheet from '../components/DetailShareSheet'
 import DetailDraftGuard from '../components/DetailDraftGuard'
-import { DetailPurchaseFields, DetailTagFields, editInput } from '../components/DetailEditFields'
+import { DetailPurchaseFields, DetailTagFields, DetailUsageFields, editInput } from '../components/DetailEditFields'
 import ItemMediaEditor, { useDraftMedia } from '../components/ItemMediaEditor'
 import AiRecognitionSheet from '../components/AiRecognitionSheet'
 import { hasNativeItemTools, playItemHaptic } from '../services/itemMedia'
 import ModalSheet from '../components/ModalSheet'
 import PageHeader from '../components/PageHeader'
+import ItemLocation from '../components/ItemLocation'
 import TagChip from '../components/TagChip'
 import { ObjectPlate } from '../components/ItemCard'
 import EmptyState from '../components/EmptyState'
@@ -34,15 +35,16 @@ import ConvertToOwnedSheet, { type PurchaseInput } from '../components/ConvertTo
 import { useToast } from '../components/Toast'
 
 function Spec({ label, children }: { label: string; children: ReactNode }) {
-  return <div className="flex items-baseline justify-between gap-3 py-2 [&+&]:border-t [&+&]:border-line-inner">
+  return <div className="detail-spec flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2">
     <span className="text-secondary text-ink-secondary">{label}</span>
-    <span className="num min-w-0 break-words text-right text-body text-ink-primary">{children}</span>
+    <span className="num ml-auto min-w-0 text-right text-body text-ink-primary [overflow-wrap:anywhere]">{children}</span>
   </div>
 }
 
 const menuAction = 'flex min-h-12 w-full items-center justify-between border-b border-line px-2 text-left text-body'
+const headerAction = 'min-h-11 min-w-11 whitespace-nowrap rounded-pill px-2 min-[360px]:px-3.5 text-body font-semibold text-accent active:bg-accent-soft disabled:opacity-40'
 const bottomAction = 'min-h-12 rounded-control border border-line bg-surface px-3 text-secondary font-medium active:opacity-60'
-type Sheet = 'menu' | 'layout' | 'share' | 'qr' | 'delete' | 'disposal' | 'convert' | 'ai' | 'photo' | 'components' | 'retire' | null
+type Sheet = 'menu' | 'layout' | 'share' | 'qr' | 'delete' | 'disposal' | 'convert' | 'ai' | 'photo' | 'components' | 'retire' | 'restore' | null
 
 function timelineOf(item: Item) {
   const events = [
@@ -95,17 +97,25 @@ function ItemRecord({ item, categories, tags, tagIds, assetMap, panel, active, e
 }) {
   const [layout, setLayout] = useState(loadDetailLayout)
   const [sheet, setSheet] = useState<Sheet>(null)
+  const lifecycleVersion = useRef(item.updatedAt)
+  const beginLifecycle = (action: 'disposal' | 'retire' | 'convert' | 'restore') => {
+    lifecycleVersion.current = item.updatedAt
+    setSheet(action)
+  }
   const recordNode = useRef<HTMLDivElement>(null)
   const detailTitle = useRef<HTMLHeadingElement>(null)
   const menuButton = useRef<HTMLButtonElement>(null)
   const previousMode = useRef(editing)
+  const { toast, show, dismiss } = useToast()
   useEffect(() => {
     if (editing === previousMode.current) return
     previousMode.current = editing
+    // 连续保存再编辑时，收起上一轮提示，避免盖住滚动定位后的输入框。
+    if (editing) dismiss()
     const stickyTitle = recordNode.current?.querySelector<HTMLHeadingElement>('header h1[aria-hidden="false"]')
     const title = stickyTitle ?? detailTitle.current
     title?.focus({ preventScroll: true })
-  }, [editing])
+  }, [editing, dismiss])
   const pendingSection = useRef<DetailSection | null>(null)
   const [selectedPhoto, setSelectedPhoto] = useState('')
   const [session, setSession] = useState<{ base: DetailDraft; draft: DetailDraft } | null>(null)
@@ -115,7 +125,6 @@ function ItemRecord({ item, categories, tags, tagIds, assetMap, panel, active, e
   const working = useRef(false)
   const committed = useRef(false)
   const { sentinelRef, collapsed } = useHeaderCollapse<HTMLDivElement>()
-  const { toast, show } = useToast()
   const draftUrls = useDraftMedia(pendingAssets)
   if (editing && !session) {
     const base = detailDraft(item, tagIds)
@@ -151,8 +160,12 @@ function ItemRecord({ item, categories, tags, tagIds, assetMap, panel, active, e
   }
   const save = () => {
     if (!draft || !session || mediaBusy) return
-    const error = validateDetailDraft(draft)
-    if (error) { show(error); return }
+    const error = validateDetailDraft(draft, item)
+    if (error) {
+      if (draft.newTagName.trim()) recordNode.current?.querySelector('input[aria-label="新建标签"]')?.scrollIntoView({ block: 'center' })
+      show(error)
+      return
+    }
     void run(async () => {
       // 未动过的草稿字段从最新记录重取，保留编辑期间其他操作提交的数据。
       const latest = await itemRepository.getActive(item.id)
@@ -160,7 +173,7 @@ function ItemRecord({ item, categories, tags, tagIds, assetMap, panel, active, e
       const current = detailDraft(latest, await itemRepository.tagIdsOf(item.id))
       const changes = Object.fromEntries(Object.entries(draft).filter(([key,value]) => JSON.stringify(value) !== JSON.stringify(session.base[key as keyof DetailDraft])))
       const merged = { ...current, ...changes }
-      const message = validateDetailDraft(merged)
+      const message = validateDetailDraft(merged, latest)
       if (message) throw new Error(message)
       await itemRepository.update(item.id, buildDetailInput(latest, merged, pendingAssets))
       playItemHaptic('success')
@@ -171,8 +184,8 @@ function ItemRecord({ item, categories, tags, tagIds, assetMap, panel, active, e
   }
   const quantity = item.quantity ?? 1
   const today = todayString()
-  const gross = calculateTotalCostCents(item.purchasePriceCents, item.additionalCostCents, quantity, item.purchasePriceIsTotal)
   const preview = draft ? { ...item, ...buildDetailInput(item, draft, []) } : item
+  const gross = calculateTotalCostCents(preview.purchasePriceCents, preview.additionalCostCents, preview.quantity, preview.purchasePriceIsTotal)
   const money = (value: number) => formatCents(value, preview.currency)
   const net = effectiveCostCents(preview)
   const daily = dailyCostOf(preview, today)
@@ -180,26 +193,38 @@ function ItemRecord({ item, categories, tags, tagIds, assetMap, panel, active, e
   const sold = isDisposed(item) && item.disposalMethod === 'sold' && item.salePriceCents !== null
   const metrics = [
     ...(days != null ? [{ label: isDisposed(item) ? '实际持有天数' : '持有天数', value: days+' 天' }] : []),
-    ...(net != null ? [{ label: sold ? '实际持有成本' : '总投入', value: formatCentsCompact(net, preview.currency) }] : []),
+    ...(net != null ? [{ label: sold ? '实际持有成本' : '总投入', value: money(net) }] : []),
     ...(daily != null ? [{ label: sold ? '实际日均成本' : '日均成本', value: money(daily) }] : []),
   ]
-  const heroMetrics = metrics.length > 0 && !isWishlist(item) && <div className="grid grid-flow-col auto-cols-fr divide-x divide-hero-line border-t border-hero-line px-1 py-3">
-              {metrics.map(metric => <div className="min-w-0 px-2 text-center" key={metric.label}><p className="num break-words text-item font-semibold">{metric.value}</p><p className="text-caption text-ink-tertiary">{metric.label}</p></div>)}
-            </div>
+  const heroMetrics = metrics.length > 0 && !isWishlist(item) && <div className="detail-metrics border-t border-hero-line py-3" data-stacked={metrics.length === 1 || metrics.some(m => m.value.length > 9)}>
+    {metrics.map(metric => <div key={metric.label}>
+      <p className="num text-item font-semibold">{metric.value}</p>
+      <p className="text-caption text-ink-tertiary">{metric.label}</p>
+    </div>)}
+  </div>
   const warranty = warrantyInfo(item.warrantyExpiresAt, today)
   const progress = warrantyProgressOf(item, today)
-  const icon = assetMap.get(item.iconAssetId) ?? '/icons/items/other.webp'
+  const coverId = draft?.iconAssetId ?? item.iconAssetId
+  const icon = draftUrls.get(coverId) ?? assetMap.get(coverId) ?? '/icons/items/other.webp'
+  // 仅本机文件有 Blob 地址。云同步来的缺图引用仍显示默认图标，不放大占位图。
+  const hasPhotoCover = icon.startsWith('blob:')
   const categoryName = categoryPath(categories, item.categoryId)
+  const categoryRow = categoryName && <Link to={'/categories/'+item.categoryId}
+    className="detail-spec flex min-h-11 items-center gap-2 py-2 active:opacity-60">
+    <span className="shrink-0 text-secondary text-ink-secondary">分类</span>
+    <span className="min-w-0 flex-1 text-right text-body [overflow-wrap:anywhere]">{categoryName}</span>
+    <span className="detail-select-chevron" aria-hidden />
+  </Link>
   const complete = () => setSheet(null)
   const action = (callback: () => void) => { complete(); callback() }
   const adjustQuantity = (delta: number) => void run(() => itemRepository.adjustQuantity(item.id, delta))
   const handleDisposal = async (r: DisposalResult) => {
-    await itemRepository.update(item.id, { ...item, ...r, status: 'disposed', tagIds: await itemRepository.tagIdsOf(item.id) })
+    await itemRepository.dispose(item.id, r, lifecycleVersion.current)
     complete()
     show('已记录处置')
   }
   const convert = async (input: PurchaseInput) => {
-    await itemRepository.convertToOwned(item.id, input)
+    await itemRepository.convertToOwned(item.id, input, lifecycleVersion.current)
     complete()
     show('已转为持有')
   }
@@ -208,8 +233,10 @@ function ItemRecord({ item, categories, tags, tagIds, assetMap, panel, active, e
     void run(async () => { await itemRepository.softDelete(item.id); onClose() })
   }
   const photos = item.photoAssetIds ?? []
+  const viewPhoto = (id: string) => { setSelectedPhoto(id); setSheet('photo') }
   const sections: Record<DetailSection, ReactNode> = {
-    purchase: draft ? <DetailPurchaseFields draft={draft} patch={patch} categories={categories} /> : <>
+    purchase: draft ? <DetailPurchaseFields disposed={isDisposed(item)} draft={draft} patch={patch} categories={categories} maxPurchaseDate={latestPurchaseDate(item, today)} /> : <>
+      {categoryRow}
       {item.purchasePriceCents != null && <Spec label={item.purchasePriceIsTotal ? '购买总价' : '购买单价'}>{money(item.purchasePriceCents)}</Spec>}
       <Spec label="数量">{quantity}</Spec>
       {quantity > 1 && !item.purchasePriceIsTotal && item.purchasePriceCents != null && <Spec label="购买小计">{money(quantity * item.purchasePriceCents)}</Spec>}
@@ -220,12 +247,7 @@ function ItemRecord({ item, categories, tags, tagIds, assetMap, panel, active, e
       {!!item.expiresOn && <Spec label="物品到期日">{formatPurchaseDate(item.expiresOn)}</Spec>}
       {!!item.wishRating && <Spec label="心愿程度"><span className="text-danger">{'♥'.repeat(item.wishRating)}</span> {item.wishRating}/5</Spec>}
     </>,
-    usage: draft ? <>
-      <label className="form-toggle"><span>启用按次成本计算</span><input type="checkbox" role="switch" checked={draft.usageCount !== ''}
-        onChange={e => patch({ usageCount: e.target.checked ? String(item.usageCount ?? 0) : '' })} /></label>
-      {draft.usageCount !== '' && <label className="mt-2 block text-caption text-ink-tertiary">使用次数<input className={editInput} inputMode="numeric"
-        value={draft.usageCount} onChange={e => patch({ usageCount: e.target.value || '0' })} /></label>}
-    </> : item.usageCount != null && <>
+    usage: draft ? <DetailUsageFields value={draft.usageCount} onChange={usageCount => patch({ usageCount })} /> : item.usageCount != null && <>
       <Spec label="使用次数">{item.usageCount}</Spec>
       {item.usageCount > 0 && gross != null && <Spec label="按次成本">{money(gross / item.usageCount)}</Spec>}
     </>,
@@ -239,17 +261,18 @@ function ItemRecord({ item, categories, tags, tagIds, assetMap, panel, active, e
       : item.additionalCostCents != null && <div className="flex items-center justify-between"><div><p className="text-caption text-ink-tertiary">总计</p><p className="num text-section text-[var(--color-warranty-elapsed)]">{money(item.additionalCostCents)}</p></div>
         <button className="min-h-11 px-3 text-accent" onClick={() => { pendingSection.current = 'expenses'; onEdit() }}>编辑费用</button></div>,
     photos: !draft && photos.length > 0 && <div className="flex gap-2 overflow-x-auto">{photos.map((id,index) => assetMap.has(id) ? <button key={id} aria-label={'查看照片 '+(index+1)}
-      className="shrink-0" onClick={() => { setSelectedPhoto(id); setSheet('photo') }}><img src={assetMap.get(id)} alt={'物品照片 '+(index+1)} className="h-24 w-24 rounded-control object-cover" /></button>
+      className="shrink-0" onClick={() => viewPhoto(id)}><img src={assetMap.get(id)} alt={'物品照片 '+(index+1)} className="h-24 w-24 rounded-control object-cover" /></button>
       : <span key={id} className="grid h-24 w-24 shrink-0 place-content-center rounded-control bg-surface-sunken text-caption text-ink-tertiary">此设备无原图</span>)}</div>,
     disposal: isDisposed(item) && <>
       {item.disposalMethod && <Spec label="方式">{DISPOSAL_METHOD_LABELS[item.disposalMethod]}</Spec>}
       {item.disposedAt && <Spec label="处置日期">{formatPurchaseDate(item.disposedAt)}</Spec>}
+      {sold && draft && draft.currency !== (item.currency ?? 'CNY') && <p className="text-secondary text-danger">币种会同时应用到购买和出售金额，数字不会自动换算。</p>}
       {sold && <Spec label="出售金额">{money(item.salePriceCents!)}</Spec>}
       {sold && gross != null && <Spec label="原始总投入">{money(gross)}</Spec>}
       {sold && net != null && <Spec label="实际持有成本">{money(net)}</Spec>}
       {item.disposalNote && <Spec label="备注">{item.disposalNote}</Spec>}
     </>,
-    tags: draft ? <DetailTagFields tags={tags} selected={draft.tagIds} onChange={tagIds => patch({ tagIds })} onError={show} />
+    tags: draft ? <DetailTagFields tags={tags} selected={draft.tagIds} newName={draft.newTagName} setNewName={newTagName => patch({ newTagName })} onChange={tagIds => patch({ tagIds })} onError={show} />
       : tagIds.length > 0 && <div className="flex flex-wrap gap-2">{tags.filter(tag => tagIds.includes(tag.id)).map(tag => <TagChip key={tag.id} name={tag.name} />)}</div>,
     note: draft ? <textarea className={editInput+' py-2'} aria-label="备注" placeholder="可选备注" rows={3} value={draft.note} onChange={e => patch({ note: e.target.value })} />
       : item.note && <p className="whitespace-pre-wrap break-words text-body">{item.note}</p>,
@@ -263,9 +286,10 @@ function ItemRecord({ item, categories, tags, tagIds, assetMap, panel, active, e
     <PageHeader title={editing ? '编辑物品' : '物品详情'} onBack={editing ? onRead : onClose}
       backLabel={editing ? '取消' : undefined} backAriaLabel={editing ? '取消编辑' : undefined} floating collapsed={editing || collapsed}
       right={<>
-        {editing && <button type="button" aria-label="保存" disabled={busy || mediaBusy}
-          className="min-h-11 rounded-pill px-3.5 text-body font-semibold text-accent active:bg-accent-soft disabled:opacity-40"
-          onClick={save}>保存</button>}
+        {editing ? <button key="save" type="button" aria-label="保存" className={headerAction} disabled={busy || mediaBusy}
+          onClick={save}>保存</button>
+          : <button key="edit" type="button" aria-label="编辑" className={headerAction} disabled={busy}
+            onClick={onEdit}>编辑</button>}
         <button type="button" ref={menuButton} aria-label="更多操作" aria-haspopup="dialog"
           className="grid h-11 w-11 place-content-center rounded-pill active:bg-surface-sunken" onClick={() => setSheet('menu')}>
           <svg aria-hidden width="21" height="21" viewBox="0 0 24 24" fill="none"><path d="M6.5 12h.1m5.4 0h.1m5.4 0h.1" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round"/></svg>
@@ -274,27 +298,43 @@ function ItemRecord({ item, categories, tags, tagIds, assetMap, panel, active, e
     <div className={(panel ? '' : 'animate-fade-rise ')+'px-4 pb-[calc(24px+env(safe-area-inset-bottom))] pt-3 sm:px-7'}>
       {!editing && <div ref={sentinelRef}><h1 ref={detailTitle} tabIndex={-1} className="text-page-title outline-none">物品详情</h1></div>}
       <div className="detail-layout">
-        <div className="detail-identity">
+        <div className="detail-identity" data-photo={hasPhotoCover}>
           {draft ? <ItemMediaEditor variant="detail" footer={heroMetrics} categories={categories} categoryId={draft.categoryId} iconAssetId={draft.iconAssetId}
-            iconUrl={draftUrls.get(draft.iconAssetId) ?? assetMap.get(draft.iconAssetId) ?? '/icons/items/other.webp'}
+            iconUrl={icon}
             assetUrls={new Map([...assetMap, ...draftUrls])} photoAssetIds={draft.photoAssetIds}
             onCover={iconAssetId => patch({ iconAssetId })} onPhotos={photoAssetIds => patch({ photoAssetIds })}
             onAsset={asset => setPendingAssets(current => [...current, asset])} onRecognize={() => setSheet('ai')} onBusyChange={setMediaBusy} onError={show}>
             <label><span className="sr-only">物品名称</span><input className="field-control item-form-name detail-name-edit" aria-label="物品名称" placeholder="物品名称" value={draft.name} onChange={e => patch({ name: e.target.value })} /></label>
-          </ItemMediaEditor> : <section className="hero-surface overflow-hidden rounded-sheet border border-hero-line">
-            <div className="px-5 pb-4 pt-3">
-              <ObjectPlate src={icon} alt={item.name} bare className="mx-auto mb-5 aspect-square w-[44%] max-w-[140px] lg:max-w-[225px]" />
-              <h2 className="break-words text-item-title">{item.name}</h2>
-              <div className="mt-2 flex flex-wrap items-center gap-1.5"><StatusChip status={statusOf(item)} />
-                {quantity > 1 && <span className="num rounded-pill bg-surface-sunken px-2 py-1 text-caption">×{quantity}</span>}
-                {categoryName && <Link to={'/categories/'+item.categoryId} className="rounded-pill bg-surface-sunken px-2 py-1 text-caption">{categoryName} ›</Link>}
+          </ItemMediaEditor> : <section className="detail-summary rounded-sheet border border-line">
+            <div className="detail-heading">
+              {hasPhotoCover
+                ? <button type="button" aria-label="查看封面大图" className="detail-photo relative rounded-control active:opacity-70" onClick={() => viewPhoto(item.iconAssetId)}>
+                    <img src={icon} alt="" className="h-full w-full rounded-control object-contain" />
+                    <span className="absolute bottom-1 right-1 grid h-7 w-7 place-content-center rounded-pill bg-surface-raised text-ink-secondary shadow-card">
+                      <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7" />
+                      </svg>
+                    </span>
+                  </button>
+                : <ObjectPlate src={icon} alt="" bare className="aspect-square w-full" />}
+              <div className="min-w-0">
+                <h2 className="text-title-card [overflow-wrap:anywhere]">{item.name}</h2>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2"><StatusChip status={statusOf(item)} />
+                  {quantity > 1 && <span className="num text-secondary text-ink-secondary">×{quantity}</span>}
+                </div>
               </div>
-              {item.purchasePlatform && <span className="mt-2 inline-flex rounded-pill bg-surface-sunken px-2 py-1 text-caption text-ink-secondary">{platformLabel(item.purchasePlatform)}</span>}
-              {layout.quickQuantity && <div role="group" aria-label="快速调整数量" className="mt-3 flex items-center gap-3">
-                <button className={bottomAction} aria-label="减少数量" disabled={busy || quantity <= 1} onClick={() => adjustQuantity(-1)}>−</button>
-                <output className="num">{quantity}</output><button aria-label="增加数量" className={bottomAction} disabled={busy || quantity >= 9999} onClick={() => adjustQuantity(1)}>＋</button>
-              </div>}
             </div>
+            <button type="button" className="detail-location flex min-h-12 w-full items-center gap-2 border-t border-hero-line py-2 text-left active:opacity-60"
+              onClick={() => { pendingSection.current = 'purchase'; onEdit() }}>
+              {!isDisposed(item) && <span className="sr-only">存放位置</span>}
+              <ItemLocation className="flex-1" former={isDisposed(item)} value={item.containerPath || '添加位置'} />
+              <span className="detail-select-chevron" aria-hidden />
+            </button>
+            {layout.hidden.includes('purchase') && categoryRow}
+            {layout.quickQuantity && <div role="group" aria-label="快速调整数量" className="mb-3 flex items-center gap-3">
+              <button className={bottomAction} aria-label="减少数量" disabled={busy || quantity <= 1} onClick={() => adjustQuantity(-1)}>−</button>
+              <output className="num">{quantity}</output><button aria-label="增加数量" className={bottomAction} disabled={busy || quantity >= 9999} onClick={() => adjustQuantity(1)}>＋</button>
+            </div>}
             {heroMetrics}
           </section>}
         </div>
@@ -306,10 +346,10 @@ function ItemRecord({ item, categories, tags, tagIds, assetMap, panel, active, e
               {sections[id]}
             </section>)}
           {!editing && <section aria-label="物品操作" className="mt-5 grid grid-cols-2 gap-2">
-            {isOwned(item) && <button className={bottomAction+' record-sell'} onClick={() => setSheet('disposal')}>变卖物品</button>}
-            {isWishlist(item) && <button className={bottomAction+' text-success'} onClick={() => setSheet('convert')}>转为持有</button>}
-            {isDisposed(item) && <button className={bottomAction+' text-success'} disabled={busy} onClick={() => void run(async () => { await itemRepository.restoreToOwned(item.id); show('已恢复为持有') })}>恢复为持有</button>}
-            {isOwned(item) ? <button className={bottomAction+' record-retire'} onClick={() => setSheet('retire')}>退役物品</button>
+            {isOwned(item) && <button className={bottomAction+' record-sell'} onClick={() => beginLifecycle('disposal')}>变卖物品</button>}
+            {isWishlist(item) && <button className={bottomAction+' text-success'} onClick={() => beginLifecycle('convert')}>转为持有</button>}
+            {isDisposed(item) && <button className={bottomAction+' text-success'} disabled={busy} onClick={() => beginLifecycle('restore')}>恢复为持有</button>}
+            {isOwned(item) ? <button className={bottomAction+' record-retire'} onClick={() => beginLifecycle('retire')}>退役物品</button>
               : <button className={bottomAction} onClick={() => setSheet('share')}>分享卡片</button>}
             <button className={bottomAction+' record-edit'} onClick={onEdit}>编辑物品</button>
             <button className={bottomAction+' record-delete'} onClick={() => setSheet('delete')}>删除物品</button>
@@ -343,8 +383,14 @@ function ItemRecord({ item, categories, tags, tagIds, assetMap, panel, active, e
     <DetailLayoutSheet open={sheet === 'layout'} onClose={complete} value={layout} onChange={changeLayout} />
     {(sheet === 'share' || sheet === 'qr') && <DetailShareSheet mode={sheet} onClose={complete} id={item.id} name={item.name} icon={icon} caption={[categoryName, '×'+quantity].filter(Boolean).join(' · ')} />}
     {sheet === 'photo' && <ModalSheet open label="物品照片" variant="picker" onClose={complete}><button className="ml-auto min-h-12 px-4 text-accent" onClick={complete}>完成</button><img className="min-h-0 w-full flex-1 object-contain pb-4" src={assetMap.get(selectedPhoto)} alt="物品照片" /></ModalSheet>}
-    <DisposalSheet open={sheet === 'disposal' || sheet === 'retire'} initialMethod={sheet === 'retire' ? 'retired' : 'sold'} item={item} onSubmit={handleDisposal} onClose={complete} />
-    <ConvertToOwnedSheet open={sheet === 'convert'} item={item} onSubmit={convert} onClose={complete} />
+    <DisposalSheet open={isOwned(item) && (sheet === 'disposal' || sheet === 'retire')} initialMethod={sheet === 'retire' ? 'retired' : 'sold'} item={item} onSubmit={handleDisposal} onClose={complete} />
+    {sheet === 'convert' && isWishlist(item) && <ConvertToOwnedSheet item={item} onSubmit={convert} onClose={complete} />}
+    <ConfirmDialog open={sheet === 'restore' && isDisposed(item)} title="恢复为持有？" confirmLabel="确认恢复" danger
+      message={`购买信息会保留。恢复后将清除处置日期和方式${sold ? '、出售金额 ' + money(item.salePriceCents!) : ''}${item.disposalNote ? '、处置备注' : ''}。`}
+      onCancel={complete} onConfirm={() => {
+        complete()
+        void run(async () => { await itemRepository.restoreToOwned(item.id, lifecycleVersion.current); show('已恢复为持有') })
+      }} />
     <ConfirmDialog open={sheet === 'delete'} title="删除此物品？" message="该操作会从物品库中移除该物品。" confirmLabel="删除" cancelLabel="取消" danger onConfirm={remove} onCancel={complete} />
     {draft && <AiRecognitionSheet open={sheet === 'ai'} onClose={complete} categories={categories} allowPurchaseInfo
       current={{ name: draft.name, note: draft.note, categoryName: categories.find(c => c.id === draft.categoryId)?.name ?? '', priceText: draft.price, purchaseDate: draft.date, purchasePlatform: draft.platform ?? '' }}

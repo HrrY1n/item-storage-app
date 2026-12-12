@@ -1,9 +1,11 @@
-import { useId, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
 import TagChip from './TagChip'
+import ItemLocation from './ItemLocation'
 import { DisposalChip, DisposalOverlay, FINANCE_TONES, StatusChip } from './StatusChip'
 import WarrantyStrip from './WarrantyStrip'
 import { statusOf } from '../domain/lifecycle'
+import { formatPurchaseDate } from '../domain/purchase'
 import type { Item } from '../domain/types'
 import {
   itemPresentation,
@@ -36,6 +38,7 @@ interface Props {
   onExpandedChange?: (expanded: boolean) => void
   /** 概览预览保留物品身份，完整指标由列表和详情承担。 */
   summary?: boolean
+  horizontal?: boolean
 }
 
 /**
@@ -79,12 +82,50 @@ export function ObjectPlate({
   )
 }
 
+/** 概览、搜索和列表共用同一横排顺序。辅助文字由入口提供。 */
+export function ItemLine({ item, iconUrl, showStatus = false, children }: {
+  item: Item
+  iconUrl: string
+  showStatus?: boolean
+  children?: ReactNode
+}) {
+  const status = statusOf(item)
+  return (
+    <div className="flex min-w-0 items-center gap-3 px-3.5 py-3">
+      <ObjectPlate src={iconUrl} alt="" loading="lazy" className="h-[60px] w-[60px] shrink-0 rounded-card" />
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="min-w-0 text-item font-semibold text-ink-primary [overflow-wrap:anywhere]">{item.name}</span>
+          {(item.quantity ?? 1) > 1 && <span className="num text-caption text-ink-secondary" aria-label={`数量 ${item.quantity}`}>×{item.quantity}</span>}
+          {status === 'disposed' ? <DisposalChip method={item.disposalMethod ?? 'unspecified'} size="sm" />
+            : (showStatus || status === 'wishlist') && <StatusChip status={status} size="sm" />}
+        </div>
+        {item.containerPath && <ItemLocation former={status === 'disposed'} value={item.containerPath} className="mt-1 text-secondary text-ink-secondary" />}
+        {status === 'disposed' && <p className="mt-1 text-caption text-ink-tertiary">
+          {item.disposedAt ? `处置于 ${formatPurchaseDate(item.disposedAt)}` : '处置日期未知'}
+        </p>}
+        {children}
+      </div>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-ink-faint">
+        <path d="m9 6 6 6-6 6" />
+      </svg>
+    </div>
+  )
+}
+
+// 三列小卡的内容区可窄至 73px。长外币金额按容器和等宽数字的字数缩放，
+// 不改显示值，正常宽度仍用原字号。盈亏前缀可以在金额前换行。
+function amountStyle(value: string) {
+  const length = value.length - value.lastIndexOf(' ') - 1
+  return length > 9 ? { fontSize: `min(.75rem, calc(100cqi / ${length} / .65))` } : undefined
+}
+
 /**
  * 指标格：标签和数字逐行对齐，金额缩写后仍保持单位完整可读。
  *
  * ⚠️ 数字**绝不加 truncate** —— 截断会把 `¥1,474` 变成 `¥1,47…`，
  * "数值不可读"比"轻微溢出"严重得多。
- * 溢出改由 `metricValueClass` 按字符长度降一档字号处理（F7）。
+ * 以卡片的可用宽度切换为逐行排列，数值与单位不拆行。
  */
 function MetricCell({
   value,
@@ -98,10 +139,11 @@ function MetricCell({
   stacked: boolean
 }) {
   return (
-    <div className={`flex min-w-0 ${stacked ? 'items-baseline justify-between gap-2' : 'flex-col gap-0.5 text-center'}`}>
+    <div className={`flex min-w-0 ${stacked ? 'flex-wrap items-baseline justify-between gap-x-1' : 'flex-col gap-0.5 text-center'}`}>
       <p className={`text-caption text-ink-tertiary ${stacked ? '' : 'order-2'}`}>{label}</p>
       <p
-        className={`num min-w-0 break-words ${stacked ? 'text-right' : 'order-1 font-semibold'} tabular-nums ${metricValueClass(value, stacked ? 1 : 3)} ${
+        style={amountStyle(value)}
+        className={`num ${stacked ? 'text-right' : 'order-1 font-semibold'} tabular-nums ${metricValueClass(value, stacked ? 1 : 3)} ${
           money && stacked ? 'text-money' : 'text-ink-primary'
         }`}
       >
@@ -118,9 +160,7 @@ export function MetricRow({ cells, compact = false }: { cells: PresentationMetri
   if (cells.length === 0) return null
   const stacked = compact || cells.some(cell => cell.value.length > 7)
   return (
-    <div
-      className={`item-metrics ${stacked ? 'space-y-1.5' : 'grid'}`} style={stacked ? undefined : { gridTemplateColumns: `repeat(${cells.length}, minmax(0, 1fr))` }}
-    >
+    <div className={`item-metrics ${stacked ? 'space-y-1.5' : 'grid'}`}>
       {cells.map((c) => (
         <MetricCell
           key={c.label}
@@ -151,14 +191,14 @@ export function FinanceLine({
 }) {
   if (grossText === null && finance === null) return null
   return (
-    <div className="mt-2 flex items-baseline justify-between gap-2 border-t border-line-inner pt-2">
+    <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 border-t border-line-inner pt-2">
       {grossText !== null && (
         <p className="num tabular-nums text-caption text-ink-tertiary">
-          总投入 <span className="text-ink-secondary">{grossText}</span>
+          总投入 <span style={amountStyle(grossText)} className="whitespace-nowrap text-ink-secondary">{grossText}</span>
         </p>
       )}
       {finance !== null && (
-        <p className={`num tabular-nums text-caption ${FINANCE_TONES[finance.tone]}`}>
+        <p style={amountStyle(finance.value)} className={`num tabular-nums text-caption ${FINANCE_TONES[finance.tone]}`}>
           {finance.value}
         </p>
       )}
@@ -200,6 +240,7 @@ export default function ItemCard({
   today,
   className = '',
   summary = false,
+  horizontal = false,
   compact = false,
   expanded: controlledExpanded,
   onExpandedChange,
@@ -208,24 +249,36 @@ export default function ItemCard({
   const [localExpanded, setLocalExpanded] = useState(!summary)
   const expanded = controlledExpanded ?? localExpanded
   const detailsId = useId()
+  if (summary) {
+    return <article className="min-w-0" data-item-card="" data-layout-id={item.id}>
+      <Link to={to} state={{ itemBackground: location }} className={`item-card block active:bg-surface-sunken ${className}`}>
+        <ItemLine item={item} iconUrl={iconUrl}>
+          <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-caption text-ink-tertiary [overflow-wrap:anywhere]">
+            <span>{categoryName}</span>
+            {tagNames.slice(0, 2).map(tag => <span key={tag}>#{tag}</span>)}
+          </div>
+        </ItemLine>
+      </Link>
+    </article>
+  }
   const p = itemPresentation(item, { today, categoryName })
   const cells = compact && p.metrics.length === 3 ? p.metrics.slice(1) : p.metrics
-  const hasDetails = !summary && (cells.length > 0 || p.finance !== null)
+  const hasDetails = cells.length > 0 || p.finance !== null
 
   return (
-    <article className={`relative min-w-0 ${summary ? 'h-full' : 'self-start'}`} data-item-card="" data-compact={compact || undefined} data-layout-id={item.id} data-expanded={expanded}>
+    <article className="relative min-w-0 self-start" data-item-card="" data-compact={compact || undefined} data-layout-id={item.id} data-expanded={expanded}>
       <Link
         to={to}
         state={{ itemBackground: location }}
         aria-label={`查看${name}详情`}
-        className={`item-card group flex h-full flex-col overflow-hidden rounded-surface border border-line bg-surface active:bg-surface-sunken ${className}`}
+        className={`item-card group ${horizontal ? 'grid grid-cols-[88px_minmax(0,1fr)] items-center [&_[data-warranty-strip]]:col-span-full' : 'flex h-full flex-col'} overflow-hidden rounded-surface border border-line bg-surface active:bg-surface-sunken ${className}`}
       >
-        <div className="relative p-2.5 pb-0">
+        <div className={horizontal ? 'relative p-2.5 pr-0' : 'relative p-2.5 pb-0'}>
           <ObjectPlate
             src={iconUrl}
             alt={name}
             loading="lazy"
-            className="item-art aspect-[1.15/1] w-full shrink-0 rounded-card"
+            className={`item-art w-full shrink-0 rounded-card ${horizontal ? 'aspect-square' : 'aspect-[1.15/1]'}`}
           />
           {/* 处置方法徽标：图区左上。pointer-events-none，不影响整卡点击。 */}
           {p.badge !== null && (
@@ -233,19 +286,21 @@ export default function ItemCard({
               <DisposalChip method={p.badge} size="sm" />
             </span>
           )}
-          {statusOf(item) !== 'disposed' && !summary && (
+          {statusOf(item) !== 'disposed' && (!horizontal || statusOf(item) !== 'owned') && (
             <span className="absolute left-3.5 top-3.5"><StatusChip status={statusOf(item)} size="sm" /></span>
           )}
-          {!summary && (item.quantity ?? 1) > 1 && (
+          {(item.quantity ?? 1) > 1 && (
             <span className="absolute bottom-1.5 left-3.5 rounded-pill bg-chrome px-1.5 py-0.5 text-caption font-semibold text-ink-primary" aria-label={`数量 ${item.quantity}`}>×{item.quantity}</span>
           )}
           {/* 图片结果 overlay：仅出售。物品图标保持 opacity 1，不灰化 / 不加叉。 */}
           {p.overlay !== null && <DisposalOverlay text={p.overlay} />}
         </div>
-        <div className={`flex flex-1 flex-col ${compact ? 'px-2 pb-2 pt-2' : 'px-3 pb-3 pt-2.5 sm:px-3.5'}`}>
+        <div className={`flex min-w-0 flex-1 flex-col ${compact ? 'px-2 pb-2 pt-2' : 'px-3 pb-3 pt-2.5 sm:px-3.5'}`}>
           {/* 名称允许两行：档案册里"物品叫什么"比整齐的单行截断更重要 */}
-          <p className={`line-clamp-2 font-semibold text-ink-primary ${compact ? 'text-secondary' : 'text-item'}`}>{name}</p>
-          <p className="mt-1.5 max-w-full truncate self-start text-caption text-ink-tertiary">{p.subtitle}</p>
+          <p className={`line-clamp-2 font-semibold text-ink-primary [overflow-wrap:anywhere] ${horizontal && hasDetails ? 'pr-8' : ''} ${compact ? 'text-secondary' : 'text-item'}`}>{name}</p>
+          {item.containerPath && <ItemLocation former={statusOf(item) === 'disposed'} value={item.containerPath}
+            className={`mt-1 text-ink-secondary ${horizontal && hasDetails ? 'pr-8' : ''} ${compact ? 'text-caption' : 'text-secondary'}`} />}
+          {p.subtitle && <p className="mt-1 text-caption text-ink-tertiary [overflow-wrap:anywhere]">{p.subtitle}</p>}
           {!compact && tagNames.length > 0 && (
             <div className="mt-1.5 flex flex-wrap gap-1">
               {tagNames.slice(0, 2).map((t) => (
@@ -256,15 +311,15 @@ export default function ItemCard({
           {hasDetails && (
             <div id={detailsId} className="item-card-details" data-expanded={expanded} aria-hidden={!expanded}>
               <div className="min-h-0 overflow-hidden">
-                <div className="pt-3.5">
-                  {cells.length > 0 && <MetricRow cells={cells} compact={compact} />}
+                <div className="pt-2">
+                  {cells.length > 0 && <MetricRow cells={cells} compact={compact || horizontal} />}
                   {p.finance !== null && <FinanceLine grossText={p.grossText} finance={p.finance} />}
                 </div>
               </div>
             </div>
           )}
         </div>
-        {!summary && statusOf(item) === 'owned' && item.warrantyExpiresAt !== null && <WarrantyStrip item={item} today={today} />}
+        {statusOf(item) === 'owned' && item.warrantyExpiresAt !== null && <WarrantyStrip item={item} today={today} />}
       </Link>
       {hasDetails && (
         <button
