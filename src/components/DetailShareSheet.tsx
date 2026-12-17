@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { APP_NAME } from '../appInfo'
 import ModalSheet from './ModalSheet'
 import { isIosApp } from '../services/apiClient'
 import { itemQRCode } from '../services/itemMedia'
@@ -39,7 +40,7 @@ async function renderCard(name: string, caption: string, cover: string, qr: bool
   ctx.fillStyle = '#625f66'
   ctx.fillText(caption, 52, 839, 736)
   ctx.font = '25px system-ui'
-  ctx.fillText('物品库', 52, 908)
+  ctx.fillText(APP_NAME, 52, 908)
   return canvas.toDataURL('image/png')
 }
 

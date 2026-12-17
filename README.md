@@ -1,7 +1,7 @@
 <div align="center">
-  <img src="public/icons/pwa/pwa-192x192.png" alt="Markitem App 图标" width="76" height="76" />
+  <img src="public/icons/pwa/pwa-192x192.png" alt="Itemory 图标" width="76" height="76" />
 
-  # Markitem App
+  # Itemory
 
   **本地优先的私人数字物品档案馆**
 
@@ -16,7 +16,7 @@
 
 ## 项目简介
 
-**Markitem App** 是一个面向个人日常使用的数字物品管理渐进式 Web 应用（PWA）。它围绕“较昂贵的数码设备，以及有纪念意义或值得长期追踪的日常物件”设计，不设注册登录与多用户账号体系，打开浏览器或安装到手机主屏幕即可离线使用。
+**Itemory** 是一个面向个人日常使用的数字物品管理渐进式 Web 应用（PWA）。它围绕“较昂贵的数码设备，以及有纪念意义或值得长期追踪的日常物件”设计，不设注册登录与多用户账号体系，打开浏览器或安装到手机主屏幕即可离线使用。
 
 - **Local-first 本地优先**：新增、编辑与删除首先写入当前设备浏览器的 IndexedDB，无后端亦可完整运行。
 - **PWA 离线可用**：预缓存应用壳与全部内置图标资源，支持添加至主屏幕、离线冷启动及深链访问。
@@ -309,7 +309,7 @@ npx wrangler preview
 
 ### 当前状态与定位
 - **产品版本**：`0.1.0`（见 [`package.json`](package.json) 与 [`src/appInfo.ts`](src/appInfo.ts)，对应初始快照标签 [`v0.1.0`](https://github.com/HrrY1n/item-storage-app/tree/v0.1.0)，`main` 分支持续维护更新）。
-- **适用范围**：定位为轻量、低维护成本的个人自用数字物品库。根据 [产品目标](docs/product-goals.md)，本项目长期不追求多用户账号注册、家庭多人协作、企业库存/进销存或房间柜格位置树。
+- **适用范围**：定位为轻量、低维护成本的个人自用物品管理应用。根据 [产品目标](docs/product-goals.md)，本项目长期不追求多用户账号注册、家庭多人协作、企业库存/进销存或房间柜格位置树。
 
 ### 延伸文档导航
 

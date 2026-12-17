@@ -391,7 +391,7 @@ function ItemRecord({ item, categories, tags, tagIds, assetMap, panel, active, e
         complete()
         void run(async () => { await itemRepository.restoreToOwned(item.id, lifecycleVersion.current); show('已恢复为持有') })
       }} />
-    <ConfirmDialog open={sheet === 'delete'} title="删除此物品？" message="该操作会从物品库中移除该物品。" confirmLabel="删除" cancelLabel="取消" danger onConfirm={remove} onCancel={complete} />
+    <ConfirmDialog open={sheet === 'delete'} title="删除此物品？" message="删除后，此物品将从列表和搜索结果中移除。" confirmLabel="删除" cancelLabel="取消" danger onConfirm={remove} onCancel={complete} />
     {draft && <AiRecognitionSheet open={sheet === 'ai'} onClose={complete} categories={categories} allowPurchaseInfo
       current={{ name: draft.name, note: draft.note, categoryName: categories.find(c => c.id === draft.categoryId)?.name ?? '', priceText: draft.price, purchaseDate: draft.date, purchasePlatform: draft.platform ?? '' }}
       onApply={values => patch({ name: values.name ?? draft.name, categoryId: matchRecognitionCategory(values.categoryName ?? null, categories)?.id ?? draft.categoryId,

@@ -42,14 +42,14 @@ describe('recognition client transport', () => {
   it('sends a multi-image batch through the native iOS transport', async () => {
     const fetcher = setup()
     vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('ios')
-    vi.stubEnv('VITE_IOS_API_ORIGIN', 'https://markitem.test')
+    vi.stubEnv('VITE_IOS_API_ORIGIN', 'https://itemory.test')
     const request = vi.mocked(CapacitorHttp.request).mockResolvedValueOnce({
       status: 200, data: { candidate }, headers: {}, url: '',
     })
     await expect(recognizeItemImages([image, secondImage], 'order', [], new AbortController().signal)).resolves.toEqual(candidate)
     expect(request).toHaveBeenCalledTimes(1)
     expect(request).toHaveBeenCalledWith(expect.objectContaining({
-      url: 'https://markitem.test/api/ai/recognize',
+      url: 'https://itemory.test/api/ai/recognize',
       headers: expect.objectContaining({ authorization: 'Bearer test-pairing-secret' }),
       data: JSON.stringify({ images: [image, secondImage], mode: 'order', categoryNames: [] }),
     }))

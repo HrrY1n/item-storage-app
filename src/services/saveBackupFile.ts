@@ -1,3 +1,4 @@
+import { APP_NAME } from '../appInfo'
 import { isIosApp } from './apiClient'
 import { downloadBlob } from './backupService'
 
@@ -27,7 +28,7 @@ export async function saveBackupFile(blob: Blob, fileName: string): Promise<'sav
   const data = await readAsBase64(blob)
   const file = await Filesystem.writeFile({ path: fileName, directory: Directory.Cache, data })
   try {
-    await Share.share({ title: '导出物品库备份', files: [file.uri] })
+    await Share.share({ title: `${APP_NAME} 备份`, files: [file.uri] })
     return 'saved'
   } catch (error) {
     if (error instanceof Error && error.message === 'Share canceled') return 'cancelled'

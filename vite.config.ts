@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import { APP_NAME } from './src/appInfo'
 
 /**
  * 安装与启动背景必须与浅色 canvas / theme.ts 一致。
@@ -85,8 +86,8 @@ export default defineConfig({
       includeManifestIcons: false,
       manifest: {
         id: '/',
-        name: '私人数字物品库',
-        short_name: '物品库',
+        name: APP_NAME,
+        short_name: APP_NAME,
         description: '本地优先的个人物品管理工具，数据保存在本机浏览器中。',
         lang: 'zh-CN',
         start_url: '/',

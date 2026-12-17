@@ -1,6 +1,6 @@
-# iPhone / iPad 构建说明
+# Itemory 的 iPhone / iPad 构建说明
 
-本目录是在仓库 `main` 的 `065ad3d` 基础上准备的 iOS 工程。它已经生成 Xcode 工程并同步网页资源，尚未进行 Xcode 编译、苹果签名或 iPhone / iPad 真机验收，不能当成已完成的安装包。
+主屏幕和应用内统一显示 Itemory。升级旧版时使用原来的签名团队和 Bundle Identifier，保持 Capacitor 的访问源不变，直接覆盖安装。不要卸载原应用。更名不改变本地数据库、同步服务、恢复码或备份格式。
 
 ## 环境
 

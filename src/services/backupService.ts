@@ -18,7 +18,7 @@ import {
   type BackupPayload,
   type BackupSummary,
 } from '../domain/backup'
-import { APP_VERSION } from '../appInfo'
+import { APP_NAME, APP_VERSION } from '../appInfo'
 
 /**
  * 备份/恢复的编排层：组装 ZIP、解析校验、调用 repository 执行替换。
@@ -38,11 +38,11 @@ const MIME_EXT: Record<string, string> = {
   'image/svg+xml': '.svg',
 }
 
-/** 按本地日期生成备份文件名：private-item-library-backup-YYYY-MM-DD.zip */
+/** 按本地日期生成备份文件名：Itemory-backup-YYYY-MM-DD.zip */
 export function buildBackupFileName(date = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, '0')
   const ymd = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
-  return `private-item-library-backup-${ymd}.zip`
+  return `${APP_NAME}-backup-${ymd}.zip`
 }
 
 function buildManifest(snapshot: Snapshot, now: Date): BackupManifest {

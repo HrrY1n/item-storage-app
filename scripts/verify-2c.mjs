@@ -264,7 +264,7 @@ async function run() {
           Array.isArray(zipData.itemTags) &&
           Array.isArray(zipData.assets),
       )
-      check('A9. ZIP 文件名格式符合规范', /^private-item-library-backup-\d{4}-\d{2}-\d{2}\.zip$/.test(zipName))
+      check('A9. ZIP 文件名格式符合规范', /^Itemory-backup-\d{4}-\d{2}-\d{2}\.zip$/.test(zipName))
     }
   }
 
@@ -381,7 +381,7 @@ async function run() {
       icons.some((i) => i.sizes === '192x192') && icons.some((i) => i.sizes === '512x512'),
     )
     check('D5. 包含 maskable 图标', icons.some((i) => i.purpose === 'maskable'))
-    check('D6. 应用名与短名正确', m.name === '私人数字物品库' && m.short_name === '物品库')
+    check('D6. 应用名与短名正确', m.name === 'Itemory' && m.short_name === 'Itemory')
   }
 
   const iconChecks = await s.ev(`(async () => {

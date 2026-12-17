@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli'
 
 const config: CapacitorConfig = {
   appId: 'io.github.hrry1n.markitem',
-  appName: '物品库',
+  appName: 'Itemory',
   webDir: 'dist',
   backgroundColor: '#EEEDF5',
 }

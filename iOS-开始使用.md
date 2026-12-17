@@ -1,6 +1,6 @@
-# Markitem 的 iPhone / iPad 工程
+# Itemory 的 iPhone / iPad 工程
 
-这里是已准备好的 iOS **源码工程**，不是已经签名、可以直接安装的 App。它基于 GitHub 仓库 `065ad3d` 制作，尚未通过 Xcode 编译、签名或真机验收。
+这里是 Itemory 的 iOS 源码工程。已有旧版的设备请沿用原开发团队和应用标识原位更新，保留 App 及本地数据。改名无需卸载、恢复备份或重新配对。
 
 为 iOS 27 编译需要 macOS 26.6 或更高版本以及 Xcode 27；已经安装好符合要求的系统和 Xcode 时，无需重复安装。可以通过 `xcodebuild -version` 检查当前使用的 Xcode 版本。
 

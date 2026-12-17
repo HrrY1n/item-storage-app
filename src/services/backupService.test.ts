@@ -140,14 +140,26 @@ describe('buildBackupArchive：导出结构', () => {
     expect(meta.file).toBe('asset-photo-1.png')
   })
 
-  it('文件名格式为 private-item-library-backup-YYYY-MM-DD.zip', () => {
+  it('文件名格式为 Itemory-backup-YYYY-MM-DD.zip', () => {
     expect(buildBackupFileName(new Date(2026, 9, 3))).toBe(
-      'private-item-library-backup-2026-10-03.zip',
+      'Itemory-backup-2026-10-03.zip',
     )
   })
 })
 
 describe('readAndValidateBackup：正常路径', () => {
+  it('更名前导出的 ZIP 仍按内容识别，保留物品名称与标签关联', async () => {
+    const snapshot = makeSnapshot()
+    const { zip } = await buildBackupArchive(snapshot)
+    const file = new File([await zip.generateAsync({ type: 'arraybuffer' })],
+      'private-item-library-backup-2026-10-03.zip', { type: 'application/zip' })
+    const result = await readAndValidateBackup(await file.arrayBuffer())
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.payload.items[0].name).toBe(snapshot.items[0].name)
+    expect(result.payload.itemTags).toEqual(snapshot.itemTags)
+  })
+
   it('读取合法备份并返回摘要与 payload', async () => {
     const { zip } = await buildBackupArchive(makeSnapshot())
     const r = await readAndValidateBackup(await zipBytes(zip))

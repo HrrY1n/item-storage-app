@@ -154,7 +154,7 @@ export default function HomePage({ covered = false }: { covered?: boolean }) {
               const id = await scanItemQRCode()
               if (!id) return
               if (items.some(item => item.id === id)) navigate('/items/'+encodeURIComponent(id), {state: {itemBackground: location}})
-              else show('物品库中没有这张二维码对应的物品')
+              else show('未找到这张二维码对应的物品')
             } catch (error) { show(error instanceof Error ? error.message : '无法识别二维码') }
           }}><svg viewBox="0 0 24 24"><path d="M9 3H5a2 2 0 0 0-2 2v4m12-6h4a2 2 0 0 1 2 2v4M3 15v4a2 2 0 0 0 2 2h4m6 0h4a2 2 0 0 0 2-2v-4M7 12h10"/></svg></button> : <Link to="/categories" aria-label="分类"><svg viewBox="0 0 24 24"><rect x="7" y="7" width="14" height="13" rx="2"/><path d="m7 16-3 1.1-1.7-12L16 3.4l.5 3"/></svg></Link>}
           <Link to="/search" aria-label="搜索物品"><svg viewBox="0 0 24 24"><circle cx="10.4" cy="10.4" r="6.8"/><path d="m16 16 5 5"/></svg></Link>

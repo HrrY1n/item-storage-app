@@ -507,7 +507,7 @@ describe('warrantyProgressOf', () => {
   })
 })
 
-it('资产卡只汇总选定币种，库存及心愿数仍覆盖整个物品库', () => {
+it('资产卡只汇总选定币种，库存及心愿数仍覆盖全部物品', () => {
   const items = [makeItem({ purchasePriceCents: 1000 }), makeItem({ id:'b', currency:'USD', quantity:2,
     purchasePriceCents: 300, wishRating: 3 })]
   expect(dashboardStats(items, [], TODAY)).toMatchObject({totalInvestmentCents:1000, ownedCount:2, wishlistCount:1})

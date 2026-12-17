@@ -8,7 +8,7 @@ import RestoreBackupDialog from '../components/RestoreBackupDialog'
 import SegmentedControl from '../components/SegmentedControl'
 import { useTheme } from '../theme/ThemeProvider'
 import { useToast } from '../components/Toast'
-import { APP_VERSION } from '../appInfo'
+import { APP_NAME, APP_VERSION } from '../appInfo'
 import { PRESET_ICONS } from '../data/icons'
 import { isStandalone } from '../services/pwa'
 import { isIosApp } from '../services/apiClient'
@@ -638,10 +638,10 @@ export default function SettingsPage() {
           </>
         )}
         <RowButton
-          label="关于"
+          label={`关于 ${APP_NAME}`}
           hint={`v${APP_VERSION} · 数据保存在当前设备${nativeIos ? '应用' : '浏览器'}中`}
           onClick={() =>
-            show('私人数字物品库 · 数据保存在本机，请定期导出备份')
+            show(`${APP_NAME} · 数据保存在本机，请定期导出备份`)
           }
         />
       </Group>

@@ -1,4 +1,5 @@
 import { Link, matchPath, NavLink, useLocation } from 'react-router'
+import { APP_NAME } from '../appInfo'
 import { mainTabs } from '../features/ui/mainTabs'
 
 /** 概览：仪表盘式图形（一条趋势线 + 坐标基线），形状与其他三个 tab 明显不同 */
@@ -49,14 +50,14 @@ export default function BottomNav() {
   const location = useLocation()
   return (
     <nav aria-label="主导航" className="app-nav z-20">
-      <Link to="/" className="nav-brand" aria-label="物品库 · 概览">
+      <Link to="/" className="nav-brand" aria-label={`${APP_NAME} · 概览`}>
         <span className="flex h-11 w-11 items-center justify-center rounded-card bg-accent-soft text-accent">
           <svg width="25" height="25" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden>
             <path d="m14 3 10 5.5v11L14 25 4 19.5v-11L14 3Z" />
             <path d="m4 8.5 10 5.7 10-5.7M14 14.2V25M9 5.8l10 5.6" />
           </svg>
         </span>
-        <span><span className="block text-section text-ink-primary">物品库</span><span className="mt-1 block text-caption text-ink-tertiary">记录拥有，珍惜日常</span></span>
+        <span><span className="block text-section text-ink-primary">{APP_NAME}</span><span className="mt-1 block text-caption text-ink-tertiary">记录拥有，珍惜日常</span></span>
       </Link>
       <div className="nav-body">
         <div className="nav-links chrome">
