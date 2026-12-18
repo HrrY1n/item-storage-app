@@ -131,8 +131,8 @@ export async function validateBrowser(logDir) {
     checks.push({ id: 'B07-roundtrip-positive', status: roundTrip.run.status === 'PASS' && roundTripRaw.summary.primary.interval.moved &&
       roundTripRaw.summary.primary.interval.amplitude > 40 && Math.abs(roundTripRaw.summary.primary.interval.net) < 1 ? 'PASS' : 'FAIL', runId: roundTrip.run.runId })
     suites.push({ kind: 'roundtrip-positive', runId: roundTrip.run.runId, status: roundTrip.run.status, root: roundTrip.store.root })
-    await negative('B08', scene('cost-disclosure-expand'), configure(async page => {
-      const proof = await page.ev('(()=>{const button=document.querySelector(\'[data-item-card]:nth-child(5) .item-card-toggle\'),card=document.querySelector(\'[data-item-card]:nth-child(6)\');button.addEventListener("click",()=>card.animate([{transform:"translateY(0px)"},{transform:"translateY(30px)"},{transform:"translateY(0px)"}],{duration:300,easing:"linear"}),{once:true});return {id:"B08",confirmed:!!button&&!!card,stage:"before-input"}})()')
+    await negative('B08', scene('cost-disclosure-expand'), configure(async (page, { targets }) => {
+      const proof = await page.ev('(()=>{const button=document.querySelector(' + JSON.stringify(targets.find(t => t.label === 'card').sel + ' .item-card-toggle') + '),card=document.querySelector(' + JSON.stringify(targets.find(t => t.label === 'beside').sel) + ');button.addEventListener("click",()=>card.animate([{transform:"translateY(0px)"},{transform:"translateY(30px)"},{transform:"translateY(0px)"}],{duration:300,easing:"linear"}),{once:true});return {id:"B08",confirmed:!!button&&!!card,stage:"before-input"}})()')
       page.faultEvidence.push(proof)
       if (!proof.confirmed) throw new Error('B08 not armed')
     }), raw => proofFor(raw, 'B08') && raw.summary.secondary.beside.interval.amplitude > 20,

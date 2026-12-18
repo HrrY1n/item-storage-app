@@ -2,31 +2,32 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { mkdir, readFile } from 'node:fs/promises'
-import { ensureEnvironment, processIdentity, repoRoot } from '../src/env.mjs'
-import { newRunId, writeNewJson } from '../src/store.mjs'
+import { ensureEnvironment, processIdentity } from '../src/env.mjs'
+import { artifactRoot, newRunId, writeNewJson } from '../src/store.mjs'
 import { parseArgs, runLab } from '../run.mjs'
 import cost from '../src/scenarios/cost-disclosure.mjs'
 
-const logDir = path.join(repoRoot, 'tools/motion-lab/artifacts', newRunId('layout-validation'))
+const options = parseArgs(process.argv.slice(2))
+const logDir = path.join(artifactRoot, newRunId('layout-validation'))
 await mkdir(logDir, { recursive: true })
 let env, result, proof, cleanup = [], remaining = [], error
 try {
-  env = await ensureEnvironment({ log: console.log })
+  env = await ensureEnvironment({ port: options.port, devPort: options.devPort, log: console.log })
   const wrapped = { ...cost, async run(ctx) {
     const answer = await cost.run(ctx)
     proof = await ctx.page.ev('window.auditLayoutProof')
     ctx.page.faultEvidence[0].observed = proof
     return answer
   } }
-  result = await runLab({ ...parseArgs([]), runId: newRunId('b08-layout') }, {
+  result = await runLab({ ...parseArgs([]), html: false, runId: newRunId('b08-layout') }, {
     environment: env, scenarioList: [wrapped], log: console.log,
     configurePage: async page => {
       page.skipStills = true
       page.faultEvidence = [{ id: 'B08-layout', technique: 'WAAPI margin-top; changes layout flow', armed: false }]
-      page.beforeCapture = async () => {
+      page.beforeCapture = async ({ targets }) => {
         const armed = await page.ev(`(() => {
-          const button=document.querySelector('[data-item-card]:nth-child(5) .item-card-toggle');
-          const card=document.querySelector('[data-item-card]:nth-child(6)');
+          const button=document.querySelector(${JSON.stringify(targets.find(t=>t.label==='card').sel+' .item-card-toggle')});
+          const card=document.querySelector(${JSON.stringify(targets.find(t=>t.label==='beside').sel)});
           if(!button||!card)return false;
           window.auditLayoutProof={maxMargin:0,minY:card.getBoundingClientRect().y,maxY:card.getBoundingClientRect().y};
           button.addEventListener('click',()=>{

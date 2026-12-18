@@ -81,7 +81,7 @@ export async function runScenarioOnce(scenario, runIndex, env, store, { onPage =
   let summary = record ? summarize(record, scenario.spec) : { frames: 0, anomalies: [], primary: null, secondary: {}, series: {}, status: 'INCONCLUSIVE' }
   if (error) {
     summary.crashed = String(error.stack ?? error)
-    summary.anomalies.push({ level: /not actionable|blocked or outside|did not accept/.test(String(error)) ? 'error' : 'inconclusive',
+    summary.anomalies.push({ level: /not actionable|blocked or outside|did not accept|Image (load|decode) failed|AssertionError/.test(String(error)) ? 'error' : 'inconclusive',
       code: 'scenario-crashed', message: String(error.message ?? error) })
   }
   if (!result?.checks?.length) summary.anomalies.push({ level: 'inconclusive', code: 'missing-checks', message: '缺少功能终态断言' })
@@ -100,7 +100,7 @@ export async function runScenarioOnce(scenario, runIndex, env, store, { onPage =
   summary.rawFile = store.relative(store.scenarioPaths(scenario.id, runIndex).raw)
   await store.writeRaw(scenario.id, runIndex, { scenario: { id: scenario.id, title: scenario.title }, runIndex, startedAt, summary, record,
     network: { policy: page?.policy, blocked: page?.blocked ?? [], requests: page?.requests ?? [] },
-    faultInjection: page?.faultEvidence ?? null, waitFailure: page?.waitFailure ?? null, cleanup: summary.contextCleanup })
+    faultInjection: page?.faultEvidence ?? null, imageReadiness: page?.imageReadiness ?? [], waitFailure: page?.waitFailure ?? null, cleanup: summary.contextCleanup })
   log(scenario.id + ' r' + runIndex + ': ' + summary.status + ', samples=' + summary.frames)
   return summary
 }

@@ -1,5 +1,5 @@
-// 场景 5a：图标选择器打开（内层 picker 面板，transform 340ms）。
-// 入口路径：物品列表 → 底栏新增（外层 detail 面板）→ 更换物品图标（内层 picker）。
+// 场景 5a：图标选择器打开（内层 picker 面板，transform 280ms）。
+// 入口路径：物品列表 → 底栏新增（外层 detail 面板）→ 更换物品图标 → 图标库（内层 picker）。
 
 import { LIST_READY, openItemList } from './lib.mjs'
 
@@ -14,8 +14,20 @@ export async function openItemForm(page) {
   await page.waitAnimationsIdle()
 }
 
+export const library = { click: '.cover-sources button', clickOptions: { text: '图标库' } }
+
+export async function prepareLibrary(page) {
+  const cover = 'button[aria-label="更换物品图标"]'
+  if (await page.ev(`document.querySelector('${cover}').getAttribute('aria-expanded') === 'false'`))
+    await page.click(cover)
+  await page.until(`document.querySelector('${cover}').getAttribute('aria-expanded') === 'true' &&
+    [...document.querySelectorAll('${library.click}')].filter(b => b.textContent.trim() === '图标库' && !b.disabled).length === 1`)
+  await page.waitAnimationsIdle()
+}
+
 export async function openIconPicker(page) {
-  await page.click('button[aria-label="更换物品图标"]')
+  await prepareLibrary(page)
+  await page.click(library.click, library.clickOptions)
   await page.until(`!!document.querySelector('.modal-sheet[data-sheet="picker"][data-state="open"]')`)
   await page.waitAnimationsIdle()
 }

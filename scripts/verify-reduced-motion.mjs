@@ -5,7 +5,10 @@
  * 一旦动画未播放/被暂停，内容会停留在不可见状态。现已改为 transform-only。
  * 本脚本用 CDP 模拟系统「减少动效」偏好，断言关键内容仍在页面上。
  */
-const CDP = 'http://127.0.0.1:9223'
+import { readFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+const port = Number(process.env.EDGE_TEST_PORT ?? 9223)
+const CDP = `http://127.0.0.1:${port}`
 const BASE = process.env.DEV_BASE ?? 'http://127.0.0.1:5173'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -16,6 +19,9 @@ const check = (name, ok, detail = '') => {
 }
 
 async function main() {
+  const record = JSON.parse(await readFile(`.tmp/edge-test-${port}.pid.json`, 'utf8'))
+  if (record.port !== port || resolve(record.profile) !== resolve(`.tmp/edge-test-profile-${port}`) ||
+      !/^http:\/\/127\.0\.0\.1:\d+$/.test(BASE)) throw new Error('Expected project Edge and a local dev server')
   const t = await (await fetch(`${CDP}/json/new?about:blank`, { method: 'PUT' })).json()
   const ws = new WebSocket(t.webSocketDebuggerUrl)
   await new Promise((r) => ws.addEventListener('open', r, { once: true }))
@@ -37,8 +43,19 @@ async function main() {
     })
   const ev = async (expression) => {
     const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+    if (r?.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
     return r?.result?.value
   }
+  const until = async expression => {
+    const deadline = Date.now() + 15000
+    while (Date.now() < deadline) {
+      if (await ev(expression)) return
+      await sleep(50)
+    }
+    throw new Error('Timed out waiting for ' + expression)
+  }
+  const itemLink = 'a[href^="/items/"]:not([href="/items/new"])'
+  const homeReady = `location.pathname === '/' && document.body.innerText.includes('件物品') && !!document.querySelector('${itemLink}')`
 
   await send('Page.enable')
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })
@@ -49,13 +66,13 @@ async function main() {
 
   // 准备数据
   await send('Page.navigate', { url: `${BASE}/settings` })
-  await sleep(2500)
-  await ev('window.__loadDemoData()')
-  await sleep(1500)
+  await until(`location.pathname === '/settings' && typeof window.__loadDemoData === 'function' && !!document.querySelector('main')`)
+  check('启用减弱动效', await ev("matchMedia('(prefers-reduced-motion: reduce)').matches"))
+  check('演示物品已写入隔离环境', await ev('window.__loadDemoData().then(count => count > 0)'))
 
   // 首页
   await send('Page.navigate', { url: `${BASE}/` })
-  await sleep(2000)
+  await until(homeReady)
   const homeLen = await ev('document.body.innerText.length')
   const homeHasCount = await ev('document.body.innerText.includes("件物品")')
   const homeCards = await ev('document.querySelectorAll(\'a[href^="/items/"]\').length')
@@ -64,25 +81,25 @@ async function main() {
 
   // 卡片点击 → 详情：reduce 模式下必须走普通导航（View Transitions 被门控关闭）
   const clicked = await ev(
-    `(() => { const a = document.querySelector('a[href^="/items/"]'); if (!a) return 'no-card'; a.click(); return 'clicked' })()`,
+    `(() => { const a = document.querySelector('${itemLink}'); if (!a) return 'no-card'; a.click(); return 'clicked' })()`,
   )
-  await sleep(1500)
+  await until(`!!document.querySelector('[data-item-detail] .detail-heading h2')`)
   const afterClick = String(await ev('location.href'))
   check('reduce-motion 下卡片点击仍能正常进入详情（过渡被关闭）',
     /\/items\/.+/.test(afterClick), `${afterClick.replace(BASE, '')} (${clicked})`)
 
   // 分类页
   await send('Page.navigate', { url: `${BASE}/categories` })
-  await sleep(1500)
+  await until(`location.pathname === '/categories' && !!document.querySelector('a[href^="/categories/"]')`)
   const catLen = await ev('document.body.innerText.length')
   check('reduce-motion 下分类页内容完整可见', catLen > 100, `chars=${catLen}`)
 
   // 详情页（含购买信息与指标区）：先回首页拿真实物品链接
   await send('Page.navigate', { url: `${BASE}/` })
-  await sleep(1500)
-  const href = await ev('document.querySelector(\'a[href^="/items/"]\')?.getAttribute("href")')
+  await until(homeReady)
+  const href = await ev(`document.querySelector('${itemLink}').getAttribute('href')`)
   await send('Page.navigate', { url: `${BASE}${href}` })
-  await sleep(1800)
+  await until(`location.pathname === ${JSON.stringify(href)} && !!document.querySelector('[data-item-detail] .detail-heading h2')`)
   const detailLen = await ev('document.body.innerText.length')
   const detailText = String(await ev('document.body.innerText'))
   const hasName = href !== undefined && href !== null && detailText.length > 60

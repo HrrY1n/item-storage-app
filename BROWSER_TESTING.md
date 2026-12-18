@@ -22,6 +22,8 @@ npm run browser:stop -- --port=9223
 
 ## 布局与交互回归
 
+在项目的隔离 Edge 和本地 Vite 就绪后，可用 `node scripts/verify-panel-transition.mjs` 检查详情、编辑、草稿保护及减弱动效，用 `node scripts/verify-short-sheets.mjs` 检查短屏与键盘占用。通过 `VERIFY_OUTPUT` 为每次运行指定不同的项目 `.tmp/` 子目录。`EDGE_TEST_PORT` 和 `DEV_BASE` 分别指定项目测试端口和本机服务地址。
+
 [MotionLab 的场景与边界验收](tools/motion-lab/README.md)自行管理独立的开发服务及项目测试浏览器。结果保留在本机 `.tmp/motion-lab/`，不随源码提交。
 
 启动 `npm run dev -- --host=127.0.0.1`，再按上述方式启动测试 Edge，运行 `node scripts/verify-design.mjs`。脚本覆盖手机底栏、桌面侧栏与分栏、卡片跳转、点阵保修、逐卡展开/收起（44px 触控区域、Enter/空格键与独立状态）、组合筛选、重置、网格/列表、键盘分段控件、弹窗、深浅主题、减少动效和 375–1440px 的横向溢出检查。截图与断言结果写入 `.tmp/design-optimization/verified/`。

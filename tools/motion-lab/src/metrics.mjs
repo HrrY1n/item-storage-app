@@ -145,6 +145,8 @@ export function detectAnomalies(record, spec) {
     }
     if (entry.requireMotion === false || entry.stable || entry.declaredMs == null || spec.expectMotion === false) continue
     if (!interval.moved || interval.changes < 2) add('error', 'no-motion', '未观察到有效连续运动: ' + entry.label)
+    if (entry.eventProperty && measured.some(t => !Number.isFinite(t.durationMs) || Math.abs(t.durationMs - entry.declaredMs) > .01))
+      add('error', 'duration-mismatch', '目标声明时长与当前合同不符: ' + entry.label + ' 预期 ' + entry.declaredMs + 'ms')
     if (!measured.length) add('error', 'no-target-animation', '未观察到目标声明动画: ' + entry.label)
     const finished = measured.some(timing => timing.states.includes('finished') ||
       record.events?.some(e => e.animationId === timing.id && e.type === 'waapifinish'))

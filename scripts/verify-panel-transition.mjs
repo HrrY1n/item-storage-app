@@ -5,7 +5,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 
 const CDP = `http://127.0.0.1:${process.env.EDGE_TEST_PORT ?? '9222'}`
 const BASE = process.env.DEV_BASE ?? 'http://127.0.0.1:5173'
-const OUT = '.tmp/panel-transition-verification'
+const OUT = process.env.VERIFY_OUTPUT ?? '.tmp/panel-transition-verification'
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const errors = []
 const results = []
@@ -157,9 +157,11 @@ try {
   const add = 'nav a[href="/items/new"]'
   const backdrop = '[data-sheet="detail"] .modal-sheet-backdrop'
   const trajectories = []
-  // 从原录屏的 34.90s（详情）、56.00s（新增）、53.90s（退回列表）读出的近似屏高占比。
-  const entry = [[0, 1], [25, .83], [60, .61], [100, .45], [155, .27], [240, .13], [350, .08]]
-  const exit = [[0, .075], [33, .18], [67, .38], [117, .65], [150, .77], [200, .90], [267, .97], [335, 1]]
+  // Portrait detail and creation share a 7.5dvh inset. These independent y/H
+  // samples are calculated from the CSS contract, never from the observed trace.
+  // Entry 360ms cubic-bezier(.275,.8,.3,1), exit 280ms cubic-bezier(.225,.2,.25,1).
+  const entry = [[0, 1], [25, 0.8118], [60, 0.5602], [100, 0.3414], [155, 0.1837], [240, 0.0978], [350, 0.0751], [360, 0.075]]
+  const exit = [[0, 0.075], [33, 0.2412], [67, 0.4925], [117, 0.7611], [150, 0.8657], [200, 0.9565], [267, 0.999], [280, 1]]
   async function tracePanel(scene, action, state, reference) {
     // 在真实的 CSS transition 上定位时间，以便 CI 帧率变化时仍测量同一段行程。
     const trace = await page.ev(`new Promise((resolve, reject) => {
@@ -193,7 +195,7 @@ try {
       document.addEventListener('transitionrun', onRun, true);
       document.querySelector(${JSON.stringify(action)}).click();
     })`)
-    assert.ok(Math.abs(trace.duration - (state === 'open' ? 430 : 340)) <= 20, scene + ' 时长')
+    assert.equal(trace.duration, state === 'open' ? 360 : 280, scene + ' 时长')
     for (const [i, sample] of trace.samples.entries()) {
       assert.ok(Math.abs(sample.top - reference[i][1]) < .06,
         `${scene} ${sample.ms}ms: y/H=${sample.top.toFixed(3)}，参考 ${reference[i][1]}`)
@@ -215,7 +217,8 @@ try {
     await page.until(`!!document.querySelector('${card}')`)
     await page.ev(`window.card = document.querySelector('${card}'); window.card.focus(); window.card.click()`)
     await page.until(`!!document.querySelector('[data-item-detail][data-editing="false"]') && !!document.querySelector('[data-sheet="detail"][data-state="open"]')`)
-    await sleep(550)
+    await page.until(`document.querySelector('${panel}').getAnimations().length === 0 &&
+      Math.abs(new DOMMatrixReadOnly(getComputedStyle(document.querySelector('${panel}')).transform).m42) < 1`)
     await page.ev(`window.sheetNode = document.querySelector('${panel}'); window.recordNode = document.querySelector('${record}'); window.__transition.visiblePlaceholders = 0; window.__transition.visibleContents = [];`)
   }
   const drag = async (distance, cancel = false) => {
@@ -247,10 +250,14 @@ try {
   await page.touchMove(shortDrag, 70, 420)
   await page.check('短下拉期间编辑内容跟随手指', `document.querySelector('[data-sheet="detail"]').dataset.dragging === 'true' && new DOMMatrixReadOnly(getComputedStyle(window.sheetNode).transform).m42 > 30`)
   await page.touchEnd()
-  await sleep(500)
+  await page.until(`!window.sheetNode.closest('[data-sheet]').dataset.dragging &&
+    !window.sheetNode.closest('[data-sheet]').dataset.rebounding &&
+    Math.abs(new DOMMatrixReadOnly(getComputedStyle(window.sheetNode).transform).m42) < 1`)
   await page.check('短下拉回弹，维持原位编辑', `location.search === '?edit=1' && Math.abs(new DOMMatrixReadOnly(getComputedStyle(window.sheetNode).transform).m42) < 1`)
   await drag(80, true)
-  await sleep(500)
+  await page.until(`!window.sheetNode.closest('[data-sheet]').dataset.dragging &&
+    !window.sheetNode.closest('[data-sheet]').dataset.rebounding &&
+    Math.abs(new DOMMatrixReadOnly(getComputedStyle(window.sheetNode).transform).m42) < 1`)
   await page.check('系统取消触摸同样回弹，不关闭面板', `location.search === '?edit=1' && !document.querySelector('[data-sheet="detail"]').dataset.dragging`)
   await page.ev(`const name = document.querySelector('${input}'); name.focus(); name.select()`)
   await page.send('Input.insertText', { text: '未提交的改名' })

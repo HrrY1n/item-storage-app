@@ -34,4 +34,16 @@ node tools/motion-lab/verification/motion-acceptance.mjs --scenario=all --repeat
 
 touchcancel、长拉、回弹和快甩由 `panel-swipe-dismiss` 负责。嵌套弹层、编辑期间取消和返回列表的检查还见 [交互回归](../../scripts/verify-interactions.mjs) 与 [转场回归](../../scripts/verify-panel-transition.mjs)。模拟视口无法替代 iPhone 实机键盘或 Safari 工具栏检查。
 
+## 当前动效合同
+
+时长依据 [样式](../../src/index.css)，通过页面实际动画、事件和逐帧几何验证。声明不符会失败。旧录屏和历史基线未更新。
+
+| 目标 | 验收依据 |
+|---|---|
+| 底栏 | 指示器平移 280 ms。页面由原 180 ms 横移改为 `content-in` 160 ms 淡入，验证页面不横移。快速改向需观察到打断与第二段结束 |
+| 成本卡片 | 展开 220 ms，收起 180 ms。按瀑布流列和物品 ID 跟踪，邻列两张卡静止，同列下一张卡的位移逐帧匹配明细高度 |
+| 图标库 | 先展开封面来源，再点图标库。面板和遮罩入场分别为 280、180 ms，退出均为 260 ms。核实焦点、搜索结果、预览和草稿 |
+| 详情与新增 | 竖屏入场 360 ms、退出 280 ms，横屏入场 400 ms。拖动从实际把手发起，原始文件的 `record.gestures` 保存实际触点和面板状态 |
+| 图片 | 等待可见的懒加载资源，节点被替换后重新检查当前集合。加载失败、稳定资源解码失败和超时分别报告 |
+
 需要独立基线时设置 `MOTIONLAB_APP_ROOT`；工具入口和采样源码仍使用本目录。浏览器只使用目标项目 `.tmp/edge-test-profile-<port>`，通过 `npm run browser:start/stop` 启停并校验进程身份。勿使用日常登录的浏览器配置。

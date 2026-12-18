@@ -2,6 +2,35 @@ import { createIsolatedPage } from './cdp.mjs'
 import { captureCall, releaseCall, samplerSource, stillsCall } from './sampler.mjs'
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
+// Runs in the inspected page. A new route can replace the DOM while decode() is pending.
+export async function visibleImageState(images, height) {
+  const visible = () => [...images].filter(image => {
+    const r = image.getBoundingClientRect()
+    return image.isConnected && r.bottom > 0 && r.top < height && r.width > 0
+  })
+  const list = visible()
+  const source = image => image.currentSrc || image.src
+  const sources = list.map(source)
+  const states = await Promise.all(list.map(async (image, index) => {
+    const detail = { file: sources[index].split('/').pop().split('?')[0].slice(-90), index }
+    if (!image.complete) return { ...detail, state: 'loading' }
+    if (!image.naturalWidth) return { ...detail, state: 'broken' }
+    try {
+      await image.decode()
+      return { state: 'decoded' }
+    } catch (error) {
+      if (!image.isConnected || source(image) !== sources[index]) return { ...detail, state: 'replaced' }
+      return { ...detail, state: 'invalid', error: error.name }
+    }
+  }))
+  const current = visible()
+  const problem = states.find(s => s.state === 'broken' || s.state === 'invalid')
+  if (problem) return problem
+  if (list.length !== current.length || list.some((img, i) => img !== current[i] || source(img) !== sources[i]))
+    return { state: 'replaced' }
+  return states.find(s => s.state !== 'decoded') ?? { state: 'ready', count: list.length }
+}
+
 export class MotionPage {
   constructor(context, baseUrl) {
     this.browser = context.browser
@@ -11,6 +40,7 @@ export class MotionPage {
     this.blocked = context.blocked
     this.policy = context.policy
     this.baseUrl = baseUrl
+    this.imageReadiness = []
     this.media = { reduced: false, color: 'light' }
   }
   get exceptions() { return this.session.exceptions }
@@ -78,11 +108,22 @@ export class MotionPage {
       'for(const fy of [.5,.2,.8])for(const fx of [.5,.2,.8]){const x=l+(r-l)*fx,y=t+(d-t)*fy,hit=document.elementFromPoint(x,y);if(r>l&&d>t&&hit&&(hit===el||el.contains(hit)))return {x,y}}' +
       'throw new Error("Target blocked or outside viewport")})()')
   }
-  async dispatchClick(point) {
-    await this.session.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point })
-    await this.session.send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...point })
-    await sleep(40) // A real press phase lets :active participate in the sampled interaction.
-    await this.session.send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...point })
+  async dispatchClick(point, releaseWhen) {
+    const move = this.session.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point })
+    if (!releaseWhen) await move
+    const press = this.session.send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...point })
+    try {
+      if (releaseWhen) {
+        // Queue ordered input on one CDP connection. The previous transition may
+        // already be running while we wait for mouseMoved/Pressed acknowledgements.
+        await Promise.all([move, press, sleep(40), this.until(releaseWhen, { timeoutMs: 1200, intervalMs: 12 })])
+      } else {
+        await press
+        await sleep(40) // Real press phase for :active.
+      }
+    } finally {
+      await this.session.send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...point })
+    }
   }
   async click(selector, options) { await this.dispatchClick(await this.prepareClick(selector, options)) }
   /** 合成真实触摸拖动：touchStart → 分步 touchMove（可带步间延时）→ touchEnd。 */
@@ -136,9 +177,9 @@ export class MotionPage {
     await this.ev('window.__ml.trigger()')
     const sentAt = { epochMs: Date.now(), perfMs: Math.round(performance.now()) }
     try {
-      for (const { point, afterMs = 0 } of clicks) {
+      for (const { point, afterMs = 0, releaseWhen } of clicks) {
         if (afterMs) await sleep(afterMs)
-        await this.dispatchClick(point)
+        await this.dispatchClick(point, releaseWhen)
       }
       const record = await this.ev('window.__ml.result()')
       record.input = { type: 'CDP mouse sequence', sentAt, clickCount: clicks.length }
@@ -169,12 +210,21 @@ export class MotionPage {
   }
   async waitAnimationsIdle({ timeoutMs = 6000, targets } = {}) {
     await this.ev('document.fonts.ready.then(()=>true)')
-    await this.ev('Promise.all([...document.images].filter(img=>{const r=img.getBoundingClientRect();return r.bottom>0&&r.top<innerHeight&&r.width>0}).map(img=>img.decode())).then(()=>true)')
     const selector = targets?.length ? targets.map(t => t.sel).join(',') : null
     const expression = selector ?
       '[...document.querySelectorAll(' + JSON.stringify(selector) + ')].flatMap(el=>el.getAnimations({subtree:true}))' : 'document.getAnimations()'
     try {
       await this.until('(' + expression + ').every(a=>!a.pending&&a.playState!=="running")', { timeoutMs })
+      const deadline = Date.now() + timeoutMs
+      for (;;) {
+        const result = await this.ev(`(${visibleImageState})(document.images,innerHeight)`)
+        this.imageReadiness.push(result)
+        if (result.state === 'broken') throw new Error('Image load failed: ' + result.file)
+        if (result.state === 'invalid') throw new Error('Image decode failed: ' + result.file + ' ' + result.error)
+        if (result.state === 'ready' && await this.ev('(' + expression + ').every(a=>!a.pending&&a.playState!=="running")')) break
+        if (Date.now() >= deadline) throw new Error('Visible images or motion not settled: ' + JSON.stringify(result))
+        await this.ev('new Promise(resolve=>requestAnimationFrame(()=>resolve(true)))')
+      }
     } catch (error) {
       this.waitFailure = await this.ev('({themeShift:document.documentElement.classList.contains("theme-shift"),animations:document.getAnimations().map(a=>({state:a.playState,pending:a.pending,property:a.transitionProperty||a.animationName,duration:a.effect?.getComputedTiming().duration}))})')
       throw error
