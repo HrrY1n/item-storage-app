@@ -3,7 +3,7 @@
  *
  * 为什么需要这个脚本：`scripts/verify-deploy.mjs` 的离线检查只做了一件
  * `Page.reload` —— 页面还开着、Service Worker 早就接管了，这覆盖不了真机上
- * "从主屏图标冷启动" 的路径。真机故障（见 docs/audit/ios-pwa-offline-coldstart.md）
+ * "从主屏图标冷启动" 的路径。真机故障（见 BROWSER_TESTING.md 的「iPhone 离线与动效验收」）
  * 恰恰只发生在**进程被完全终止后的顶层导航**上。
  *
  * 本脚本用真实的 `vite build` 产物 + 一个**复刻 Cloudflare Workers Static Assets 行为**

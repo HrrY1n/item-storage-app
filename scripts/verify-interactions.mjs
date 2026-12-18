@@ -531,10 +531,7 @@ try {
     const visibleFrames = entryFrames.filter(frame => frame.visible)
     assert.ok(entryFrames.length > 8 && visibleFrames.length > 8, 'Entry samples span the pending and visible phases')
     assert.ok(entryFrames.every(frame => frame.scroll === 0), 'Autofocus must never scroll the outer dialog during entry')
-    // c1fe47e 起（见 deliverables/motion-integration-final/INTEGRATION_RESULT.md）面板入场与异步查询解耦：
-    // 查询未就绪时面板照常上滑并显示明确的「正在载入表单」占位，表单就绪后原位替换。
-    // 因此断言语义由「占位绝不滑入」更新为：可见期间内容必须是表单或明确占位（绝不空白），
-    // 且入场确实发生在门控查询释放之前（解耦证明）。
+    // 入场独立于异步查询。表单就绪前显示「正在载入表单」，就绪后原位替换。
     assert.ok(visibleFrames.every(frame => frame.form || frame.pending), 'Visible entry always shows the form or an explicit loading placeholder, never a blank panel')
     assert.ok(visibleFrames.some(frame => frame.pending) && visibleFrames.some(frame => frame.form), 'Entry proceeds while the gated query is pending and settles on the real form')
     // 解耦设计下，占位与表单高度不同，ModalSheet 以 260ms 高度动画原位替换；
@@ -557,9 +554,7 @@ try {
     categoryRepository.listActive=async function(...args){await gate;return original.apply(this,args)};
   })()`)
   await page.click('a[aria-label="新增物品"]')
-  // c1fe47e 起入场与异步数据解耦（见 INTEGRATION_RESULT.md：门控查询未释放时面板 3/3 轮照常打开并移动）；
-  // 旧断言「保持 pending+inert 等待数据」描述的是被替换的 8789dfe 行为。
-  // 现语义：数据被门控时面板照常入场且显示明确占位；真正要守住的是取消后的完整释放。
+  // 查询尚未返回时取消新增，面板应关闭并释放滚动锁和焦点。
   await page.until(`!!document.querySelector('dialog[aria-label="新增物品"] .modal-sheet-panel') && document.body.innerText.includes('正在载入表单')`)
   await page.escape()
   await page.ev('releaseFormRead()')

@@ -30,7 +30,7 @@
 
 ## 产品界面展示
 
-以下界面均直接采集自当前代码树运行实例，运行于隔离测试浏览器并使用合成示例数据，不包含任何真实个人物品或隐私信息（[查看采集记录与校验值](docs/screenshots/current/capture-results.json)）。
+下图使用合成物品数据，采集于 2026 年 10 月的隔离测试环境。部分界面与当前版本有差异。[采集记录与校验值](docs/screenshots/current/capture-results.json)
 
 ### 移动端核心视图（浅色 / 深色）
 
@@ -153,7 +153,7 @@
 
 ### 3. 购买投入与日均持有成本追踪
 - 金额统一以**整数分**存储与运算，避免浮点误差；概览与卡片对满千元金额自动采用简洁 `k` 显示（如 `¥1.6k`），详情页与编辑页始终展示精确金额。
-- 严格区分**总投入**（购买价 + 附加花费）与已出售物品的**实际持有成本**（总投入 − 出售回收金额）及转手盈亏；持有天数按含购买当天的日历日计算，物品处置后自动冻结在处置日。
+- 严格区分**总投入**（单价 × 数量 + 附加花费，按整单录入时用总价代替单价 × 数量）与已出售物品的**实际持有成本**（总投入 − 出售回收金额）及转手盈亏；持有天数按含购买当天的日历日计算，物品处置后自动冻结在处置日。
 
 ### 4. 按月保修推算与临期提醒
 - 新增物品与心愿转持有默认选中 **12 个月**保修，支持一键切换 `3 / 6 / 12 / 24 个月`、自定义整月（月末日期自动安全夹紧，支持闰年二月）、单独指定到期日或设为「不适用」。
@@ -191,7 +191,7 @@
 | 前端视图与路由 | React 19、TypeScript 5.9、React Router 7 | 页面与抽屉面板路由编排、未保存表单离开拦截（`useBlocker`） |
 | 构建与样式 | Vite 7、Tailwind CSS 3.4 | 前端打包、浅深色主题语义 Token 与响应式布局 |
 | 本地持久化 | Dexie 4（IndexedDB） | 本地唯一业务数据源、多表原子事务、响应式实时查询（`useLiveQuery`） |
-| 离线与备份 | `vite-plugin-pwa`（Workbox）、`JSZip` | 379 项静态资源预缓存、平滑更新过渡、按需加载的本地 ZIP 备份编解码 |
+| 离线与备份 | `vite-plugin-pwa`（Workbox）、`JSZip` | 应用壳与图标预缓存、平滑更新过渡、按需加载的本地 ZIP 备份编解码 |
 | 可选云端服务 | Cloudflare Workers、Cloudflare D1、Workers AI | 静态资产托管 + `/api/sync/*` 增量同步镜像 + `/api/ai/recognize` 视觉辅助识别 |
 | 质量与测试 | Vitest 5、`fake-indexeddb`、`node:sqlite`、CDP 浏览器套件 | 单元/集成测试、真实 SQLite D1 迁移与触发器契约验证、隔离 Edge 端到端回归 |
 
@@ -221,7 +221,7 @@
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
-各契约版本相互独立演进：当前应用版本为 `0.1.0`，IndexedDB（Dexie）Schema 为 `v4`，ZIP 备份契约为 `v3`，云同步通信协议为 `v2`。详细分层约束与同步状态机见 [架构与维护入口](docs/architecture.md)。
+各契约版本相互独立演进：当前应用版本为 `0.1.0`，IndexedDB（Dexie）Schema 为 `v4`，ZIP 备份契约为 [`v4`](src/domain/backup.ts)，当前客户端使用云同步协议 [`v3`](src/domain/syncWire.ts)。详细分层约束与同步状态机见 [架构与维护入口](docs/architecture.md)。
 
 ---
 
@@ -286,7 +286,7 @@ npx wrangler preview
    ```bash
    npx wrangler deploy
    ```
-   `wrangler.jsonc` 中的 `build.command` 会在上传前自动执行 `npm run build`。
+   `wrangler.jsonc` 的构建命令调用 [资源构建脚本](scripts/build-worker-assets.mjs)。脚本检查当前提交的构建标记和产物，必要时执行 `npm run build`。
 
 ### 4. GitHub 连接自动部署（Workers Builds）
 将 Cloudflare Workers Builds 连接至 GitHub 仓库后：
@@ -315,17 +315,16 @@ npx wrangler preview
 
 | 文档 | 内容说明 |
 |---|---|
-| [文档总目录](docs/README.md) | 仓库全部设计、架构、审计与验收文档的统一入口 |
+| [文档目录](docs/README.md) | 现行维护文档和本地资料位置 |
 | [产品目标与非目标](docs/product-goals.md) | 记录范围、核心交互偏好与长期不做的边界 |
 | [架构与维护入口](docs/architecture.md) | 目录分层、四项独立版本契约、同步状态机与财务计算口径 |
+| [iPhone / iPad 构建](docs/ios-packaging.md) | 原位更新、构建环境与真机验收 |
 | [物品分类说明](docs/categories.md) | 7 个一级与 49 个二级默认分类表及旧库增量升级规则 |
 | [AI 辅助录入说明](docs/ai-recognition.md) | 模型绑定、免费额度保护开关、本地长图裁剪与校验边界 |
 | [图标库资源说明](assets/item-icons/README.md) | 220 枚透明立体 WebP 图标规范、别名检索与生成记录 |
-| [图标库与真机更新验收](docs/icon-library-v2-audit.md) | 图标库 2.0 审计、PWA 更新验证及 iPhone 真机验收步骤 |
-| [动效集成与复测工具](deliverables/motion-integration-final/INTEGRATION_RESULT.md) | 面板入场/手势集成结论，配套复测工具见 [MotionLab](tools/motion-lab/README.md) |
-| [浏览器测试规范](BROWSER_TESTING.md) | 隔离 Edge Profile 启动方式与全套端到端回归脚本说明 |
+| [MotionLab](tools/motion-lab/README.md) | 面板、手势和导航动效回归 |
+| [浏览器测试规范](BROWSER_TESTING.md) | 隔离 Edge、图标库和 PWA 回归、iPhone 真机验收 |
 | [工程与安全约束](AGENTS.md) | 提交前最低检查项、本地数据保护与工作区卫生规范 |
-| [仓库治理记录](docs/REPOSITORY_GOVERNANCE.md) | 仓库文件保留边界、忽略规则与历史整理记录 |
 
 ### 版权与许可说明
 本仓库代码公开以便查阅与技术交流，但仓库当前未附带开源许可证（无 `LICENSE` 文件）。未经作者明确书面授权，保留所有权利（All Rights Reserved）。

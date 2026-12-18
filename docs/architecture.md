@@ -1,6 +1,6 @@
 # 当前架构与维护入口
 
-> 本文描述仓库当前真实实现（2026-10）。当前维护约定集中在这里；已删除的旧阶段方案可从 Git 历史查询。
+> 本文记录当前维护约定。旧阶段方案见[历史查询方法](#10-旧说明的出处)。
 
 ## 1. 运行边界与版本契约
 
@@ -35,7 +35,7 @@ worker/
   syncSql.ts                      SQL 单一来源
   migrations/                     按顺序执行的 D1 迁移
 scripts/                          浏览器/PWA/图标验证和生成工具
-docs/                             当前架构与历史设计/审计说明
+docs/                             当前架构、开发说明和文档预览
 ```
 
 依赖方向：`pages → features/services → repositories/domain`；页面不 import `db`，domain 不做 IO，repository 才直接 import Dexie。同步是有意的跨层例外：Worker 复用协议/domain 纯代码，但不得把浏览器数据库或 React 引入 Worker。`worker/` 只通过 SQL/JSON 与 D1 交互。
@@ -187,6 +187,6 @@ Worker HTTP → protocol validators → push/pull pure logic → SQL/D1 migratio
 
 ## 10. 旧说明的出处
 
-已完成阶段的长篇方案和旧版首次安装清单不再作为维护入口。当前同步、备份和展示约定以上文及对应测试为准。需要追溯旧文时，使用 `git log --all -- docs/` 找到历史提交，再用 `git show <commit>:docs/<filename>` 读取；无需在工作区保留另一份归档。
+当前维护依据为本文及对应源码和测试。追溯已跟踪的旧说明时，可用 `git log --all -- <原路径>` 查找提交，再用 `git show <提交>:<原路径>` 读取。
 
 已执行的 `worker/migrations/` 保持追加式迁移链，用户交接快照也保留原样；其中的旧方案文件名是历史出处记录，不能为了整理文件改写已执行的迁移。

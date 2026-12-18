@@ -23,7 +23,7 @@ type PrecacheManifestEntry = {
  * App Shell 在预缓存清单里的入口：
  * - 构建产物里的文件名是 `index.html`（workbox 的 glob 结果是相对 globDirectory 的路径）；
  * - 线上 Cloudflare 对 `/index.html` 返回 **307 → `/`**（实测，见
- *   docs/audit/ios-pwa-offline-coldstart.md），workbox 在预缓存时遇到重定向会用
+ *   BROWSER_TESTING.md 的「iPhone 离线与动效验收」），workbox 在预缓存时遇到重定向会用
  *   `copyResponse()` 复制出一份 `Response.url === ""` 的合成响应存进 Cache Storage。
  *   桌面 Chromium 能消费这份响应，WebKit 的行为未知 —— 这是 iOS 主屏 PWA 离线冷启动
  *   失败路径上唯一被实测到的异常。
