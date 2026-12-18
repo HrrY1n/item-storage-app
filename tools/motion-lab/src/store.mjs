@@ -4,6 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const motionLabRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+export const artifactRoot = path.resolve(motionLabRoot, '../../.tmp/motion-lab')
 export const sha256 = data => createHash('sha256').update(data).digest('hex')
 export function safeName(value) {
   if (typeof value !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(value) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(value))
@@ -17,9 +18,9 @@ export async function writeNewJson(file, payload) {
   await writeFile(file, JSON.stringify(payload, null, 2), { flag: 'wx' })
 }
 export class ArtifactStore {
-  constructor(runId, artifactRoot = path.join(motionLabRoot, 'artifacts')) {
+  constructor(runId, parent = artifactRoot) {
     this.runId = safeName(runId)
-    this.parent = path.resolve(artifactRoot)
+    this.parent = path.resolve(parent)
     this.root = path.join(this.parent, this.runId)
     this.rawDir = path.join(this.root, 'raw')
     this.shotDir = path.join(this.root, 'shots')

@@ -8,7 +8,7 @@ const server = await createServer({
   root: repoRoot, cacheDir: repoRoot + '/node_modules/.cache/motion-lab-vite',
   server: { host: '127.0.0.1', port: Number(portArg), strictPort: true, hmr: false,
     headers: { 'Content-Security-Policy': csp },
-    watch: { ignored: ['**/tools/motion-lab/artifacts/**', '**/tools/motion-lab/reports/**'] } },
+    watch: { ignored: ['**/.tmp/motion-lab/**', '**/tools/motion-lab/reports/**'] } },
   plugins: [{
     name: 'motion-lab-owned-source',
     configureServer(vite) {

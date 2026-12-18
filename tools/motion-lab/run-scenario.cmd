@@ -6,7 +6,7 @@ cd /d "%~dp0\..\.."
 where node >nul 2>nul
 if errorlevel 1 (
   echo [MotionLab] 错误：未找到 Node.js（node 不在 PATH 中）。
-  echo              请先安装 Node.js 18 或更高版本: https://nodejs.org/zh-cn
+  echo              请按项目 README 安装 Node.js 22.12 或更高版本。
   pause
   exit /b 1
 )
@@ -26,12 +26,8 @@ if "%~1"=="" (
 )
 if "!SCENARIO!"=="" set "SCENARIO=item-detail-open"
 echo [MotionLab] 正在运行场景: !SCENARIO!
-node deliverables/motion-integration-final/verification/motion-acceptance.mjs --scenario=!SCENARIO!
+node tools/motion-lab/verification/motion-acceptance.mjs --scenario=!SCENARIO!
 set "EC=%errorlevel%"
 
-if exist "tools\motion-lab\artifacts\latest-report.txt" (
-  set /p LATEST=<"tools\motion-lab\artifacts\latest-report.txt"
-  if not "!LATEST!"=="" echo [MotionLab] 本次运行报告: !LATEST!
-)
 pause
 exit /b %EC%

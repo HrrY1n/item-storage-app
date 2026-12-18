@@ -1,9 +1,9 @@
 @echo off
 setlocal enableextensions enabledelayedexpansion
 rem 用法：
-rem   双击（无参数）      → 打开"最近一次运行"生成的报告（artifacts\latest-report.txt 指针）。
-rem   open-report.cmd <runId> → 打开 artifacts\<runId>\report.html。
-rem   open-report.cmd "C:\...\report.html"   → 打开指定报告文件。
+rem   双击（无参数）      → 打开"最近一次运行"生成的报告（.tmp\motion-lab\latest-report.txt 指针）。
+rem   open-report.cmd <runId> → 打开 .tmp\motion-lab\<runId>\report.html。
+rem   open-report.cmd "报告的完整路径"   → 打开指定报告文件。
 rem 绝不打开旧报告却标注为本次结果：指针只由最近一次实际运行的 run.mjs 写入。
 cd /d "%~dp0\..\.."
 
@@ -16,9 +16,9 @@ set "REPORT="
 if not "%~1"=="" (
   set "REPORT=%~1"
   rem 参数不含冒号/反斜杠时视为 runId，补全为标准报告路径。
-  echo !REPORT! | findstr /r /c:":" /c:"\\" >nul || set "REPORT=tools\motion-lab\artifacts\%~1\report.html"
-) else if exist "tools\motion-lab\artifacts\latest-report.txt" (
-  set /p REPORT=<"tools\motion-lab\artifacts\latest-report.txt"
+  echo !REPORT! | findstr /r /c:":" /c:"\\" >nul || set "REPORT=.tmp\motion-lab\%~1\report.html"
+) else if exist ".tmp\motion-lab\latest-report.txt" (
+  set /p REPORT=<".tmp\motion-lab\latest-report.txt"
 )
 
 if "!REPORT!"=="" (

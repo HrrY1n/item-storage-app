@@ -104,7 +104,7 @@ export async function validateBrowser(logDir) {
       raw => proofFor(raw, 'B02') && raw.record.meta.reducedMotion && raw.summary.primary.actualDeclaredMs.some(v => v > 50), ['reduced-motion-violation'])
     await negative('B03', scene('item-detail-open'), configure(page => injectStyle(page, 'B03',
       DETAIL + '{transition-timing-function:linear!important}', DETAIL, p => p.easing === 'linear')),
-      raw => proofFor(raw, 'B03') && raw.summary.primary.actualDeclaredMs.includes(480) && Math.abs(raw.summary.primary.interval.to) < 1,
+      raw => proofFor(raw, 'B03') && raw.summary.primary.actualDeclaredMs.includes(scene('item-detail-open').spec.primary.declaredMs) && Math.abs(raw.summary.primary.interval.to) < 1,
       ['baseline-change'], true)
     await negative('B04', scene('item-detail-open'), configure(page => injectStyle(page, 'B04',
       BACKDROP + '{transition:none!important}', BACKDROP, p => p.duration.split(',').every(v => parseFloat(v) === 0))),
@@ -175,7 +175,7 @@ export async function validateBrowser(logDir) {
     // Render the actual report in the same protected origin, in a new isolated context.
     const reportPage = await openMotionPage(env)
     try {
-      const relative = '/tools/motion-lab/artifacts/' + positive.run.runId + '/report.html'
+      const relative = '/.tmp/motion-lab/' + positive.run.runId + '/report.html'
       await reportPage.goto(relative, { waitSelector: 'script[data-portable]' })
       await reportPage.until('document.readyState==="complete" && document.querySelectorAll("script[data-portable]").length===' + scenarios.length)
       const reportProof = await reportPage.ev('({title:document.title,sections:document.querySelectorAll("section[id]").length,curves:document.querySelectorAll("polyline").length,' +

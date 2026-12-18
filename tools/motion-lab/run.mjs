@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process'
 import { ensureEnvironment, repoRoot } from './src/env.mjs'
 import { openMotionPage } from './src/page.mjs'
 import { summarize, finalizeSummary, combineStatus } from './src/metrics.mjs'
-import { ArtifactStore, motionLabRoot, newRunId, safeName, sha256 } from './src/store.mjs'
+import { ArtifactStore, artifactRoot, motionLabRoot, newRunId, safeName, sha256 } from './src/store.mjs'
 import { findScenarios } from './src/scenarios/index.mjs'
 import { compareRun, saveRunBaseline } from './src/baseline.mjs'
 import { renderReport } from './src/report.mjs'
@@ -117,6 +117,7 @@ export async function runLab(options, { environment, scenarioList, configurePage
     env ??= await ensureEnvironment({ port: options.port, devPort: options.devPort, log })
     run.env = { ...env.metadata, baseUrl: env.baseUrl, port: env.port }
     run.source = await sourceMetadata(env)
+    if (options.acceptanceFingerprint) run.source.acceptanceFingerprint = options.acceptanceFingerprint
     for (const scenario of list) {
       if (interrupted) break
       const runs = []
@@ -162,8 +163,8 @@ export async function runLab(options, { environment, scenarioList, configurePage
       for (const summary of scene.runs) records.set(scene.id + '-r' + summary.runIndex, JSON.parse(await readFile(path.join(store.root, summary.rawFile), 'utf8')))
     }
     const reportFile = await store.writeReport(renderReport(run, comparison, { shotsBase64, records }))
-    // 指向本次实际生成的报告，供 open-report.cmd 打开"最新"而非历史报告。
-    await writeFile(path.join(motionLabRoot, 'artifacts', 'latest-report.txt'), reportFile, 'utf8')
+    log('Report: ' + reportFile)
+    await writeFile(path.join(artifactRoot, 'latest-report.txt'), reportFile, 'utf8')
   }
   run.exitCode = exitCodeFor(run.status, options.accept)
   await store.writeManifest(run)

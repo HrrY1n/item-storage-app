@@ -2,17 +2,36 @@
 
 当前项目的动效验证工具，直接使用本项目依赖和隔离浏览器启动器，不需要其他实验副本。
 
-在项目根目录执行：
+## 在项目根目录验收
+
+先安装项目依赖。浏览器验收需要 Windows、Edge 和可用的本机端口。入口会通过项目的 `browser:start` 和 `browser:stop` 管理浏览器，不要另外启动同端口的实例。省略 `--out` 时每次生成新的运行标识。
 
 ```powershell
 node --test tools/motion-lab/test/*.test.mjs
-node deliverables/motion-integration-final/verification/motion-acceptance.mjs --repeat=1 --out=YOUR_UNIQUE_RUN_ID --port=9222
+node tools/motion-lab/verification/boundaries.mjs --port=9223
+node tools/motion-lab/verification/motion-acceptance.mjs --scenario=all --repeat=1 --port=9222
 ```
 
-验收入口包含17个场景；`run-all.cmd` 和 `run-scenario.cmd` 使用同一入口。`run.mjs` 保留原14个核心场景。退出码0为PASS、1为FAIL、2为INCONCLUSIVE；运行标识须唯一，已有结果拒绝覆盖。
+`run.mjs` 提供 14 个核心场景。[验收入口](verification/motion-acceptance.mjs)还会验证新增表单入场、延迟查询和横屏详情，共 17 个场景。`run-all.cmd` 和 `run-scenario.cmd` 使用同一入口。退出码 0 表示通过，1 表示失败，2 表示证据不足。已有结果不会被覆盖。
 
-每次结果生成在 `artifacts/<runId>`，包含HTML、原始记录、截图和环境信息；`open-report.cmd` 打开最近一次生成的报告。该目录及候选基线均被Git忽略，按需保留。`baselines/*.json` 是固定的历史对照；单元测试必需的实测夹具位于 `test/fixtures`。
+[布局反向验证](test/layout-validation.mjs)可以用 `node tools/motion-lab/test/layout-validation.mjs` 单独运行。它故意令对侧卡片偏移，必须观察到目标场景失败，反向验证本身才会通过。
 
-最终A/B结果和补充回归脚本见 [最终交付](../../deliverables/motion-integration-final/INTEGRATION_RESULT.md) 与 [验证说明](../../deliverables/motion-integration-final/verification/README.md)。原始视频、关键帧和旧隔离浏览器资料仅存于本机忽略目录 `.workbuddy`。旧实验提交已归并至本仓库 `refs/archive/`；可用 `git for-each-ref refs/archive` 查看，按需从相应提交恢复文件。
+要逐轮检查中间帧，分别执行三次命令并使用不同运行标识。`--repeat=3` 会为每轮创建独立上下文，关键帧复演集中在首轮。用 `--scenario=icon-picker-open,icon-picker-close,icon-picker-select` 可定向复测。
+
+结果位于项目根目录的 `.tmp/motion-lab/<runId>/`。查看 `manifest.json` 中的各轮状态、检查项、上下文清理、指纹及文件校验值。默认还会生成 `report.html`。`open-report.cmd` 打开最近一次实际生成的报告，`--no-report` 不更新该指针。`baselines/*.json` 是固定历史对照。只有显式指定 `--save-baseline` 才会在 `.tmp/motion-lab/candidates/` 新建候选。
+
+`source.appFingerprint` 来自应用源文件。`source.toolFingerprint` 覆盖核心入口和 `src` 中的工具模块。`source.acceptanceFingerprint` 是扩展入口原始字节的 SHA-256，须与同目录 [.gitattributes](verification/.gitattributes) 一起维护。改动验收脚本后应重新运行验证，历史报告保留原指纹。
+
+## 边界验证
+
+[边界入口](verification/boundaries.mjs) 独立输出 `boundaries.json`，包含逐项证据、文件指纹、异常和清理结果。使用真实组件的[测试页](test/fixtures/sheet.html)只在 Vite 测试环境加载。每个用例使用新的临时上下文。
+
+| 场景 | 核验内容 |
+|---|---|
+| 查询中关闭详情 | 在 A 等待时退出并打开 B，核实 A 真实返回，观察 B 的路由、物品名 h2 和专属备注 |
+| 面板生命周期 | 第一或第二帧卸载，第三帧提交，减弱动效立即显示，退出暂停、恢复、取消、无关动画与中断重开 |
+| 视口和手势 | 长内容内滚、窄屏、横屏、可用高度变化、输入焦点、草稿、斜向触摸及已启动拖动的 pointercancel |
+
+touchcancel、长拉、回弹和快甩由 `panel-swipe-dismiss` 负责。嵌套弹层、编辑期间取消和返回列表的检查还见 [交互回归](../../scripts/verify-interactions.mjs) 与 [转场回归](../../scripts/verify-panel-transition.mjs)。模拟视口无法替代 iPhone 实机键盘或 Safari 工具栏检查。
 
 需要独立基线时设置 `MOTIONLAB_APP_ROOT`；工具入口和采样源码仍使用本目录。浏览器只使用目标项目 `.tmp/edge-test-profile-<port>`，通过 `npm run browser:start/stop` 启停并校验进程身份。勿使用日常登录的浏览器配置。

@@ -2,8 +2,7 @@
 // 预期：所有动画被抑制为瞬时切换（transition:none !important + duration 0.01ms），
 // 面板仍能完成状态切换（这是功能断言），无动画区间（如实记录，不测帧率）。
 
-import { CARD_LINK, openItemList } from './lib.mjs'
-import { panelTargets } from './lib.mjs'
+import { detailTarget, openItemList } from './lib.mjs'
 
 export default {
   id: 'reduced-motion-detail-open',
@@ -13,25 +12,26 @@ export default {
   media: { reducedMotion: true },
   spec: {
     reducedMotion: true, maxReducedMs: 50,
-    primary: { label: 'panel', signal: 'ty', declaredMs: 480, monotonic: true, eventProperty: 'transform' },
-    secondary: [{ label: 'backdrop', signal: 'o', declaredMs: 220 }],
+    primary: { label: 'panel', signal: 'ty', declaredMs: 360, monotonic: true, eventProperty: 'transform' },
+    secondary: [{ label: 'backdrop', signal: 'o', declaredMs: 180 }],
   },
 
   async run(ctx) {
     const { page } = ctx
     await openItemList(page)
+    const { link, targets } = await detailTarget(page)
     const before = await page.screenshot('before')
 
     const record = await page.capture({
-      targets: panelTargets(),
-      click: CARD_LINK,
+      targets,
+      click: link,
       settleMs: 420,
       maxMs: 2600,
     })
     await page.waitAnimationsIdle()
     const after = await page.screenshot('after')
 
-    const itemPath = await page.ev(`document.querySelector(${JSON.stringify(CARD_LINK)})?.getAttribute('href')`)
+    const itemPath = await page.ev(`document.querySelector(${JSON.stringify(link)})?.getAttribute('href')`)
     const checks = [
       {
         name: '面板仍进入 open+ready 终态（功能不受影响）',

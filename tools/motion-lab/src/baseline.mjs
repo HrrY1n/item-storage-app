@@ -1,7 +1,7 @@
 import { readFile, mkdir, rename } from 'node:fs/promises'
 import path from 'node:path'
 import { median, combineStatus, defaultEps } from './metrics.mjs'
-import { motionLabRoot, safeName, writeNewJson } from './store.mjs'
+import { artifactRoot, motionLabRoot, safeName, writeNewJson } from './store.mjs'
 
 const baselinesDir = path.join(motionLabRoot, 'baselines')
 const spread = values => values.length ? { median: median(values), min: Math.min(...values), max: Math.max(...values) } : null
@@ -60,7 +60,7 @@ export async function saveRunBaseline(run, { log = () => {} } = {}) {
     throw new Error('Refusing baseline: evidence or cleanup not verified')
   const payload = { version: 2, runId: run.runId, savedAt: new Date().toISOString(), source: run.source,
     scenarios: run.scenarios.map(scene => ({ id: scene.id, env: environment(run, scene.runs[0]), metrics: collectMetrics(scene.runs) })) }
-  const root = path.join(baselinesDir, 'candidates', run.runId)
+  const root = path.join(artifactRoot, 'candidates', run.runId)
   await mkdir(path.dirname(root), { recursive: true })
   await mkdir(root)
   const temporary = path.join(root, 'candidate.partial.json'), file = path.join(root, 'candidate.json')
@@ -108,8 +108,12 @@ function compareMetrics(baseline, current) {
 export async function compareRun(run, { baselineId, log = () => {} } = {}) {
   let saved
   if (baselineId) {
-    const file = path.join(baselinesDir, 'candidates', safeName(baselineId), 'candidate.json')
-    saved = JSON.parse(await readFile(file, 'utf8'))
+    const relative = path.join('candidates', safeName(baselineId), 'candidate.json')
+    const raw = await readFile(path.join(artifactRoot, relative), 'utf8').catch(error => {
+      if (error.code !== 'ENOENT') throw error
+      return readFile(path.join(baselinesDir, relative), 'utf8')
+    })
+    saved = JSON.parse(raw)
     if (saved.version !== 2) throw new Error('Unsupported candidate baseline')
   }
   const scenarios = []
