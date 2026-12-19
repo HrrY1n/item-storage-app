@@ -41,7 +41,7 @@ describe('Item 载荷', () => {
     expect(back).toEqual(item)
   })
 
-  it('旧版可读取细分来源，新版能区分咸鱼、其他和未填写', () => {
+  it('旧版可读取细分来源，新版能区分闲鱼、其他和未填写', () => {
     for (const purchasePlatform of ['xianyu', 'other', null, 'jd'] as const) {
       const item = makeItem({ purchasePlatform })
       const payload = encodeItemPayload(item, [])

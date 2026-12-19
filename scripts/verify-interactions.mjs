@@ -414,11 +414,11 @@ try {
   const sourceSheet = 'dialog[open][aria-label="购买来源"]'
   const platforms = sourceSheet + ' .purchase-options button'
   await page.click(sourceTrigger)
-  await page.click(platforms, '咸鱼')
+  await page.click(platforms, '闲鱼')
   await page.check('Source options show one marked pending choice with icons', `
     document.querySelectorAll('${platforms}').length===8 &&
     document.querySelectorAll('${platforms}[aria-pressed="true"]').length===1 &&
-    document.querySelector('${platforms}[aria-pressed="true"]').textContent==='咸鱼' &&
+    document.querySelector('${platforms}[aria-pressed="true"]').textContent==='闲鱼' &&
     [...document.querySelectorAll('${platforms}')].every(b=>b.querySelector('svg') && b.clientHeight>=44)`)
   await sleep(240)
   await page.shot('09c-edit-source')

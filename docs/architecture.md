@@ -64,7 +64,7 @@ Worker 的认证限流只拦错误凭据；正确恢复码始终可用，不因�
 
 同一恢复码适用于 v2 和 v3。旧 PWA 使用无版本的 `GET /api/sync/status`，新版显式请求 `?protocolVersion=3`。Worker 按请求版本返回数据。旧版改名或补传离线记录时，D1 在写入事务中保留旧版无法表示的字段。日历事件和容器仅在 v3 中可见。旧 PWA 升级后会先发送待同步记录，然后从游标 0 重读一次完整数据，以补齐旧游标之前的新版字段。照片文件仍通过 ZIP 迁移。
 
-购买来源在本机用 `xianyu` 表示「咸鱼」。v3 同步和 v4 ZIP 中将其编码为 `purchasePlatform: "other"` 并附带可选的 `purchasePlatformDetail: "xianyu"`，旧版只显示「其他」。旧版保持「其他」改名时，Worker 在写入事务中保留细分来源。新版明确选择「其他」时传入空值清除细分来源，选择其他平台或未填写时也会清除。旧版导入后重新导出 ZIP 无法保留该细分值。
+购买来源在本机用 `xianyu` 表示「闲鱼」。v3 同步和 v4 ZIP 中将其编码为 `purchasePlatform: "other"` 并附带可选的 `purchasePlatformDetail: "xianyu"`，旧版只显示「其他」。旧版保持「其他」改名时，Worker 在写入事务中保留细分来源。新版明确选择「其他」时传入空值清除细分来源，选择其他平台或未填写时也会清除。旧版导入后重新导出 ZIP 无法保留该细分值。
 
 本地写入经 2.5 秒 debounce 聚合，引擎串行执行。`visible` 前台恢复触发受 60 秒节流；`boot`、`manual`、`online` 和 `local-change` 不受该节流限制，避免已保存的改动因节流而滞留。判定与覆盖用例见 `src/features/sync/syncPolicy.ts` 及对应测试。
 

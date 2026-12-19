@@ -69,7 +69,7 @@ name 为单件商品或物品名称；categoryName 为简短类别中文名；no
 priceText 仅允许截图明确显示的该件商品人民币实际支付价（不带币种、千位逗号、最多两位小数），
 多商品总额、原价、估价、非人民币或归属不明的金额一律 null。
 purchaseDate 仅允许截图明确显示完整年月日的购买日，格式 YYYY-MM-DD；不推测年份。
-purchasePlatform 只能是 ${PURCHASE_PLATFORMS.join(', ')} 或 null。闲鱼或咸鱼订单对应 xianyu。
+purchasePlatform 只能是 ${PURCHASE_PLATFORMS.join(', ')} 或 null。闲鱼订单对应 xianyu。
 ${mode === 'photo' ? '当前为实物照片模式：priceText, purchaseDate, purchasePlatform 必须全部为 null。' : '当前为订单截图模式：只提取确实可读的信息，姓名、地址、电话、订单号不要输出。'}`
   let timer: ReturnType<typeof setTimeout> | undefined
   try {

@@ -182,7 +182,7 @@ export const PURCHASE_PLATFORM_LABELS: Record<PurchasePlatform, string> = {
   jd: '京东',
   taobao: '淘宝',
   pinduoduo: '拼多多',
-  xianyu: '咸鱼',
+  xianyu: '闲鱼',
   zhuanzhuan: '转转',
   aihuishou: '爱回收',
   other: '其他',
