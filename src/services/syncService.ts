@@ -196,10 +196,14 @@ export function encodePairingCode(secret: string, keyId: string): string {
  *      不存在"推空库覆盖 B 的老数据"这种风险 —— 那风险在**B 单边加入**的方向。
  * 因此改为：A 立即启用（自己的数据就是权威），B 加入时才需要显式抉择。
  */
-export async function createSyncSpace(): Promise<{ code: string; keyId: string; secret: string }> {
+export async function createSyncSpace(): Promise<
+  | { ok: true; code: string }
+  | { ok: false; kind: SyncErrorKind | 'space-exists' }
+  | { ok: false; kind: 'local-save'; code: string }
+> {
+  if (await syncRepository.isActive()) return { ok: false, kind: 'space-exists' }
   const secret = generateSecret()
   const keyId = randomKeyId()
-  const code = encodePairingCode(secret, keyId)
 
   // 先向 Worker 登记哈希。失败就不要把配对码给出去（否则对方拿到的是一个
   // 服务端并不认识的 secret，表现为"配对码无效"，很难排查）。
@@ -209,17 +213,25 @@ export async function createSyncSpace(): Promise<{ code: string; keyId: string; 
     secret,
   })
   const registered = await transport.bootstrap(secret, keyId)
-  if (!registered.ok) throw new Error('无法创建同步空间')
+  if (!registered.ok) return registered
 
-  // 登记成功后才落本地凭据并启用
-  await syncRepository.initCredentials(secret, registered.keyId ?? keyId, {
-    enabled: true,
-    lastPulledRevision: 0,
-    lastSyncAt: null,
-  })
-  await syncRepository.enqueueAll()
-
-  return { code, keyId: registered.keyId ?? keyId, secret }
+  // 云端已确认创建。若本机写入失败，凭据和队列一起回滚，保留有效恢复码供用户保存。
+  const code = encodePairingCode(secret, registered.keyId)
+  try {
+    return await db.transaction('rw', [db.items, db.categories, db.tags, db.syncQueue, db.syncState], async () => {
+      // 另一窗口可能在请求期间已建立连接。
+      if (await syncRepository.isActive()) return { ok: false, kind: 'space-exists' } as const
+      await initCredentialsInTransaction(db.syncState, secret, registered.keyId, {
+        enabled: true,
+        lastPulledRevision: 0,
+        lastSyncAt: null,
+      })
+      await syncRepository.enqueueAll()
+      return { ok: true, code } as const
+    })
+  } catch {
+    return { ok: false, kind: 'local-save', code }
+  }
 }
 
 /** 解析配对码；格式不对返回 null */

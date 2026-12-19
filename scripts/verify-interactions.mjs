@@ -377,27 +377,60 @@ try {
   await page.key('Backspace', 8)
   await page.send('Input.insertText', { text: '8' })
   await page.check('Editing one digit keeps the other digits and decimal separator', `document.activeElement.value === '183.45'`)
-  const longCategory = await page.ev(`(async () => {
+  const longLabel = '家庭网络设备与日常办公配件备用收纳分类'
+  const longPath = await page.ev(`(async () => {
     const { categoryRepository } = await import('/src/db/repositories/categoryRepository.ts')
-    return (await categoryRepository.create('家庭网络设备与日常办公配件备用收纳分类', fixtureCategory)).id
+    const { categoryPath } = await import('/src/domain/categoryTree.ts')
+    const created = await categoryRepository.create(${JSON.stringify(longLabel)}, fixtureCategory)
+    return categoryPath(await categoryRepository.listActive(), created.id)
   })()`)
-  await page.until(`!!document.querySelector('select[aria-label="选择分类"] option[value="${longCategory}"]')`)
-  await page.ev(`const category = document.querySelector('select[aria-label="选择分类"]'); category.value = '${longCategory}'; category.dispatchEvent(new Event('change', {bubbles:true}));`)
+  const pickCategory = 'button[aria-label="选择分类"]'
+  const categoryDialog = 'dialog[open][aria-label="分类"]'
+  const subcategories = categoryDialog + ' [aria-label="子分类"] button'
+  const originalPath = await page.ev(`document.querySelector('${pickCategory} .detail-select-value').textContent`)
+  await page.click(pickCategory)
+  await page.until(`document.querySelector('${categoryDialog}')?.innerText.includes(${JSON.stringify(longLabel)})`)
+  await page.until(`document.querySelector('${categoryDialog} .category-option[aria-pressed=true] img')?.complete`)
+  await page.check('Editing opens the illustrated category picker on the current group and subcategory', `(() => {
+    const root = document.querySelector('${categoryDialog} .category-option[aria-pressed=true]')
+    const child = document.querySelector('${subcategories}[aria-pressed=true]')
+    return document.querySelectorAll('dialog:modal').length === 2 && root.querySelector('img').naturalWidth > 0 &&
+      root.textContent.trim() + ' / ' + child.textContent.trim() === ${JSON.stringify(originalPath)}
+  })()`)
+  await page.click(subcategories, longLabel)
+  await page.escape()
+  await page.until(`!document.querySelector('${categoryDialog}')`)
+  await page.check('Escape discards only the tentative category and restores the trigger', `
+    document.activeElement.matches('${pickCategory}') &&
+    document.querySelector('${pickCategory} .detail-select-value').textContent === ${JSON.stringify(originalPath)} &&
+    document.querySelector('input[aria-label="物品名称"]').value === nameDraft &&
+    document.querySelector('input[aria-label="购买单价"]').value === '183.45'`)
+  await page.click(pickCategory)
+  await page.click(subcategories, longLabel)
+  await page.click(categoryDialog + ' header button', '完成')
+  await page.until(`!document.querySelector('${categoryDialog}')`)
   await page.check('Changing the category keeps the record and name draft in place', `document.querySelector('input[aria-label="物品名称"]').value===nameDraft && document.querySelectorAll('dialog:modal').length===1`)
   await page.ev(`const source = document.querySelector('select[aria-label="选择购买来源"]'); source.value = 'jd'; source.dispatchEvent(new Event('change', {bubbles:true}));`)
   await page.check('Native source control changes the draft in place', `document.querySelector('select[aria-label="选择购买来源"]').value==='jd' && document.querySelector('input[aria-label="物品名称"]').value===nameDraft`)
   await page.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 844, deviceScaleFactor: 1, mobile: true })
   await checkMetrics(page, 'dialog .detail-metrics', 'The 320px edit header keeps full amounts and labels', ['¥183.45'])
-  await page.ev(`document.querySelector('select[aria-label="选择分类"]').closest('section').scrollIntoView({block:'center',behavior:'instant'})`)
+  await page.ev(`document.querySelector('${pickCategory}').closest('section').scrollIntoView({block:'center',behavior:'instant'})`)
   await page.ev('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
-  await page.check('The complete category path wraps at 320px and the native control covers its row', `(() => {
-    const control = document.querySelector('select[aria-label="选择分类"]')
-    const row = control.closest('label')
-    const value = row.querySelector('.detail-select-value')
+  await page.check('The complete category path wraps at 320px and the picker button covers its row', `(() => {
+    const control = document.querySelector('${pickCategory}')
+    const row = control.parentElement
+    const value = control.querySelector('.detail-select-value')
     const hit = control.getBoundingClientRect()
-    return value.textContent === control.selectedOptions[0].textContent && value.clientHeight >= 40 &&
+    return value.textContent === ${JSON.stringify(longPath)} && value.clientHeight >= 40 &&
       value.scrollWidth <= value.clientWidth + 1 && hit.height >= 44 && hit.width >= row.clientWidth - 1 &&
-      document.elementFromPoint(hit.x + 18, hit.y + hit.height / 2) === control
+      document.elementFromPoint(hit.x + 18, hit.y + hit.height / 2)?.closest('button') === control
+  })()`)
+  await page.check('The long category name avoids a single trailing character on a new line', `(() => {
+    const name = document.querySelector('${pickCategory} .detail-select-value').lastElementChild.firstChild
+    const end = document.createRange()
+    end.setStart(name, name.length - 2)
+    end.setEnd(name, name.length)
+    return name.textContent === ${JSON.stringify(longLabel)} && end.getClientRects().length === 1
   })()`)
   await page.shot('09b-edit-category-narrow')
   await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })

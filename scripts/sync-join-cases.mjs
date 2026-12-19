@@ -40,7 +40,9 @@ async function installFixture() {
     mock.calls.push(endpoint)
     if (mock.hold === endpoint) await new Promise(resolve => { mock.release = resolve })
     if (mock.fail === endpoint) return new Response('{}', { status: 503 })
+    if (mock.errorStatus) return Response.json({ error: mock.errorStatus === 409 ? 'sync-space-already-exists' : 'synthetic-error' }, { status: mock.errorStatus })
     const ok = data => Response.json({ protocolVersion: 3, ...data })
+    if (endpoint === 'bootstrap') return ok({ ok: true, keyId: JSON.parse(init.body).keyId })
     if (endpoint === 'status') return ok({ recordCount: mock.count, currentRevision: mock.count })
     if (endpoint === 'push') {
       const { changes } = JSON.parse(init.body)
@@ -108,6 +110,123 @@ export async function verifyJoin({ test, seed, escapeDialog }) {
   const scrim = page => page.ev(`${dialog}.querySelector('.dialog-scrim').click()`)
   const nativeCancel = page => page.ev(`${dialog}.dispatchEvent(new Event('cancel',{cancelable:true}))`)
   const dismissals = [page => page.click('取消', 'dialog button'), scrim, escapeDialog, nativeCancel]
+
+  await test('existing space switches to recovery without overwriting or starting sync', async page => {
+    const before = await prepare(page)
+    const selected = `document.querySelector('[role=radiogroup][aria-label="云端同步方式"] [aria-checked=true]')?.textContent`
+    assert.equal(await page.ev(selected), '恢复码连接')
+    assert(await page.ev(`!document.activeElement.matches('input')`))
+    await page.click('首次创建')
+    assert.deepEqual(await calls(page), [])
+    await page.ev(`fixture.errorStatus = 409; fixture.hold = 'bootstrap'
+      const submit = [...document.querySelectorAll('button')].find(b => b.textContent === '创建并同步')
+      submit.click(); submit.click()`)
+    await page.wait('!!fixture.release', 'registering')
+    await checkUpdateGuard(page, true)
+    await page.ev('fixture.release()')
+    await page.wait(`document.querySelector('[role=alert]')?.textContent.includes('云端空间已存在')`, 'existing space hint')
+    assert.equal(await page.ev(selected), '恢复码连接')
+    assert(await page.ev(`document.body.innerText.includes('查看恢复码') && !document.body.innerText.includes('检查网络') && !document.activeElement.matches('input')`))
+    assert.deepEqual(await page.ev('fixture.snapshot()'), before)
+    await page.ev('fixture.errorStatus = 0')
+    await openJoin(page)
+    await page.click('取消', 'dialog button')
+    await checkUpdateGuard(page, false)
+    assert.deepEqual(await calls(page), ['bootstrap', 'status'])
+    assert.deepEqual(await page.ev('fixture.snapshot()'), before)
+    return { singleCreate:true, recoveryOffered:true, unchanged:true }
+  })
+
+  await test('setup errors keep the recovery code private and never write or sync', async page => {
+    const before = await prepare(page)
+    await page.fill('input[aria-label="恢复码"]', 'invalid')
+    await page.click('连接')
+    const notice = `document.querySelector('#sync-notice')?.textContent`
+    assert(await page.ev(`${notice}.includes('格式不正确')`))
+    assert.deepEqual(await calls(page), [])
+    await page.ev(`fixture.enterCode(); Object.defineProperty(navigator,'onLine',{value:false,configurable:true}); window.dispatchEvent(new Event('offline'))`)
+    await page.wait(`document.body.innerText.includes('当前离线') && document.querySelector('button[type=submit]').disabled`, 'offline')
+    await page.ev(`delete navigator.onLine; window.dispatchEvent(new Event('online'))`)
+    await page.wait(`!document.querySelector('button[type=submit]').disabled`, 'back online')
+    for (const [status, message] of [[401,'恢复码无效'],[429,'过于频繁'],[503,'暂时不可用'],[426,'版本不兼容']]) {
+      await page.ev(`fixture.errorStatus = ${status}`)
+      await page.click('连接')
+      await page.wait(`${notice}?.includes('${message}')`, 'recovery notice '+status)
+      assert(await page.ev(`document.querySelector('input[aria-label=恢复码]').value.length > 0 && !document.body.innerText.includes('synthetic-error')`))
+    }
+    await page.click('首次创建')
+    for (const [status, message] of [[503,'暂时不可用'],[429,'过于频繁'],[426,'版本不兼容']]) {
+      await page.ev(`fixture.errorStatus = ${status}`)
+      await page.click('创建并同步')
+      await page.wait(`${notice}?.includes('${message}')`, 'creation notice '+status)
+    }
+    assert.deepEqual(await calls(page), [...Array(4).fill('status'), ...Array(3).fill('bootstrap')])
+    assert.deepEqual(await page.ev('fixture.snapshot()'), before)
+    return { localValidation:true, offline:true, distinctErrors:true, unchanged:true }
+  })
+
+  await test('a confirmed space can reconnect by code after a local save failure', async page => {
+    const before = await prepare(page)
+    await page.ev('fixture.count = 0; fixture.failCommit()')
+    await page.click('首次创建')
+    await page.click('创建并同步')
+    await page.wait(`document.body.innerText.includes('本机未能保存连接')`, 'registration succeeded but local write failed')
+    await checkUpdateGuard(page, true)
+    assert.deepEqual(await page.ev('fixture.snapshot()'), before)
+    assert.deepEqual(await calls(page), ['bootstrap'])
+    assert(await page.ev(`(async () => {
+      const { parsePairingCode } = await import('/src/services/syncService.ts')
+      const value = document.querySelector('input[aria-label=恢复码]').value
+      return !!parsePairingCode(value) && document.body.innerText.includes(value) &&
+        [...document.querySelectorAll('button')].find(b => b.textContent === '首次创建').disabled
+    })()`))
+    await page.ev('fixture.enableCommit()')
+    await page.click('连接')
+    await page.wait(`${dialog}?.innerText.includes('云端有 0 条记录')`, 'reuse issued code')
+    assert.deepEqual(await page.ev('fixture.snapshot()'), before)
+    await page.click(local, 'dialog button')
+    await page.wait(`!${dialog} && document.body.innerText.includes('已连接云端')`, 'recovered from local failure')
+    const after = await page.ev('fixture.snapshot()')
+    assert.deepEqual(after.items, before.items)
+    assert.equal(after.epoch, 1)
+    assert.equal((await calls(page)).filter(name => name === 'bootstrap').length, 1)
+    assert.equal(await page.ev('fixture.pushedItems'), 1)
+    await checkUpdateGuard(page, false)
+    return { rolledBack:true, recoveryOffered:true, registeredOnce:true, itemsKept:true }
+  })
+
+  await test('created space survives failed first upload and retries without registering again', async page => {
+    const before = await prepare(page)
+    await page.ev("fixture.fail = 'push'; fixture.count = 0")
+    await page.click('首次创建')
+    await page.click('创建并同步')
+    await page.wait(`document.body.innerText.includes('首次同步未完成') && document.body.innerText.includes('我已保存恢复码')`, 'retry existing space')
+    await checkUpdateGuard(page, true)
+    const pending = await page.ev('fixture.snapshot()')
+    assert.equal(pending.epoch, 1)
+    assert(pending.queue.length > 0)
+    assert.deepEqual(pending.items, before.items)
+    await page.ev(`Object.defineProperty(navigator,'onLine',{value:false,configurable:true}); window.dispatchEvent(new Event('offline'))`)
+    await page.wait(`document.body.innerText.includes('离线 · ${pending.queue.length} 项待同步')`, 'offline pending count')
+    await page.ev(`delete navigator.onLine; window.dispatchEvent(new Event('online'))`)
+    await page.wait(`document.body.innerText.includes('云端服务暂时不可用')`, 'failed attempt on reconnect')
+    assert(await page.ev(`import('/src/services/syncService.ts').then(async m => document.body.innerText.includes(await m.currentPairingCode()))`))
+    await page.click('我已保存恢复码')
+    await checkUpdateGuard(page, false)
+    await page.ev('fixture.fail = null')
+    await page.click('立即同步')
+    await page.wait(`document.body.innerText.includes('同步完成')`, 'first sync retried')
+    const after = await page.ev('fixture.snapshot()')
+    // 首次上传也会包含预设分类。首次和联网重试失败后，手动同步必须按原批量完整发送。
+    const batchSize = await page.ev("import('/src/features/sync/syncLimits.ts').then(m => m.SYNC_PUSH_BATCH_SIZE)")
+    const batches = Math.ceil(pending.queue.length / batchSize)
+    assert.deepEqual(await calls(page), ['bootstrap', 'push', 'push', ...Array(batches).fill('push'), 'pull'])
+    assert.equal(await page.ev('fixture.pushedItems'), 1)
+    assert.deepEqual(after.items, before.items)
+    assert.equal(after.epoch, 1)
+    assert(!after.queue.length)
+    return { registeredOnce:true, itemsKept:true, syncRetried:true }
+  })
 
   await test('joining never writes or uploads on cancel, backdrop, Escape or native cancel', async page => {
     const before = await prepare(page)

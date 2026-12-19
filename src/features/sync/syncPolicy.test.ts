@@ -5,6 +5,8 @@ import {
   classifyStatus,
   shouldRequestSync,
   summarizeSync,
+  syncFailureMessage,
+  syncSummaryToMessage,
   SYNC_THROTTLE_MS,
 } from './syncPolicy'
 
@@ -78,6 +80,21 @@ describe('shouldRequestSync', () => {
 
   it('前台恢复：从未尝试过则同步', () => {
     expect(shouldRequestSync({ ...base, reason: 'visible', lastAttemptAt: null })).toBe(true)
+  })
+})
+
+describe('同步设置提示', () => {
+  it('同一错误按当前操作给出建议', () => {
+    expect(syncFailureMessage('unauthorized', 'join')).toContain('恢复码无效')
+    expect(syncFailureMessage('unauthorized', 'create')).toContain('未允许创建')
+    expect(syncFailureMessage('unauthorized')).toContain('连接凭据')
+  })
+
+  it('未完成首次同步时不显示已同步，未知错误不回显内部原文', () => {
+    expect(syncSummaryToMessage({ kind: 'synced', lastSyncAt: null }, 0)).toBe('等待首次同步')
+    const message = syncSummaryToMessage({ kind: 'error', message: 'private-error-detail', pendingCount: 2 }, 0)
+    expect(message).not.toContain('private-error-detail')
+    expect(message).toContain('2 项待同步')
   })
 })
 

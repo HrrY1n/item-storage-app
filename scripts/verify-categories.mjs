@@ -1,32 +1,44 @@
-/** Requires dev :5173, preview :4173 and a fresh project-local Edge profile; never clears storage. */
+/** Uses local dev + preview in one disposable context of the project-local Edge launcher. */
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 
 const port = process.env.EDGE_TEST_PORT ?? '9222'
 const CDP = 'http://127.0.0.1:' + port
-const DEV = 'http://127.0.0.1:5173'
-const PROD = 'http://127.0.0.1:4173'
-const OUT = '.tmp/browser-verification/categories'
+const DEV = process.env.DEV_BASE ?? 'http://127.0.0.1:5173'
+const PROD = process.env.PREVIEW_BASE ?? 'http://127.0.0.1:4173'
+const OUT = process.env.VERIFY_OUTPUT ?? '.tmp/browser-verification/categories'
+for (const base of [DEV, PROD]) assert.match(base, /^http:\/\/(127\.0\.0\.1|localhost):\d+$/)
+assert.notEqual(DEV, PROD)
 const record = JSON.parse(await readFile('.tmp/edge-test-' + port + '.pid.json', 'utf8'))
 const relativeProfile = path.relative(path.resolve('.tmp'), path.resolve(record.profile))
 assert(relativeProfile && !relativeProfile.startsWith('..') && !path.isAbsolute(relativeProfile), 'Use the project-local Edge launcher')
 const results = []
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
-const target = await (await fetch(CDP + '/json/new?about:blank', {method:'PUT'})).json()
-const ws = new WebSocket(target.webSocketDebuggerUrl)
-await new Promise(resolve => ws.addEventListener('open', resolve, {once:true}))
-let id = 0
-const pending = new Map()
-ws.addEventListener('message', ({data}) => {
-  const message = JSON.parse(data)
-  if (message.id) { pending.get(message.id)?.(message); pending.delete(message.id) }
-})
-const send = (method, params = {}) => new Promise((resolve, reject) => {
-  const seq = ++id
-  pending.set(seq, message => message.error ? reject(new Error(JSON.stringify(message.error))) : resolve(message.result))
-  ws.send(JSON.stringify({id:seq,method,params}))
-})
+async function connect(url) {
+  const ws = new WebSocket(url)
+  await new Promise((resolve, reject) => {
+    ws.addEventListener('open', resolve, {once:true})
+    ws.addEventListener('error', reject, {once:true})
+  })
+  let id = 0
+  const pending = new Map()
+  ws.addEventListener('message', ({data}) => {
+    const message = JSON.parse(data)
+    if (message.id) { pending.get(message.id)?.(message); pending.delete(message.id) }
+  })
+  const send = (method, params = {}) => new Promise((resolve, reject) => {
+    const seq = ++id
+    pending.set(seq, message => message.error ? reject(new Error(JSON.stringify(message.error))) : resolve(message.result))
+    ws.send(JSON.stringify({id:seq,method,params}))
+  })
+  return { send, ws }
+}
+const browser = await connect((await (await fetch(CDP + '/json/version')).json()).webSocketDebuggerUrl)
+const {browserContextId} = await browser.send('Target.createBrowserContext', {disposeOnDetach:true})
+const {targetId} = await browser.send('Target.createTarget', {url:'about:blank', browserContextId})
+const target = (await (await fetch(CDP + '/json/list')).json()).find(t => t.id === targetId)
+const {send, ws} = await connect(target.webSocketDebuggerUrl)
 const ev = async (fn, arg = null) => {
   const expression = '(' + fn.toString() + ')(' + JSON.stringify(arg) + ')'
   const result = await send('Runtime.evaluate', {expression,returnByValue:true,awaitPromise:true})
@@ -118,7 +130,7 @@ try {
   check('分类页显示真实层级总数与物品数', await ev(() => document.querySelector('main header').textContent.includes('7 个一级') && document.querySelector('main header').textContent.includes('49 个子分类') && document.querySelector('main header').textContent.includes('3 件物品')))
   check('父级计入子级，直接归入一级的旧物品有说明', await ev(() => {
     const section = document.querySelector('main section')
-    return section.querySelector('button').textContent.includes('2 件') && section.textContent.includes('另有 1 件物品直接归入此大类')
+    return section.querySelector('a').textContent.includes('2 件') && section.textContent.includes('另有 1 件物品直接归入此大类')
   }))
   await ev(() => document.querySelector('main section button').click())
   await poll(() => document.querySelector('main section button').getAttribute('aria-expanded') === 'false')
@@ -132,21 +144,37 @@ try {
       && disclosure.getBoundingClientRect().height < 2
   }))
   await ev(() => document.querySelector('main section button').click())
-  await poll(() => document.querySelector('main section').querySelector('.grid')?.children.length === 10)
+  await poll(() => document.querySelector('main section .category-disclosure .grid')?.children.length === 10)
   await poll(() => document.querySelector('main section .category-disclosure').getBoundingClientRect().height > 40)
   check('再次展开恢复全部十个数码二级入口', await ev(() => {
     const section = document.querySelector('main section')
     const disclosure = section.querySelector('.category-disclosure')
-    return section.querySelector('.grid').children.length === 10
+    return disclosure.querySelector('.grid').children.length === 10
       && disclosure.inert === false && disclosure.getBoundingClientRect().height > 40
   }))
   await ev(() => [...document.querySelectorAll('a')].find(a => a.textContent.includes('音频设备')).click())
   await poll(() => document.querySelector('main h1')?.textContent === '音频设备')
   check('二级分类跳转显示该类实际物品', await ev(() => document.body.textContent.includes('分类验收 · 旧耳机')))
   await navigate(DEV,'/categories')
-  await ev(() => [...document.querySelectorAll('a')].find(a => a.textContent.includes('全部「数码与电子」')).click())
+  await ev(() => document.querySelector('main section a[href="/categories/v1-root-0"]').click())
   await poll(() => document.querySelector('main h1')?.textContent === '数码与电子')
   check('大类全部入口同时包含直接归入和二级物品', await ev(() => document.body.textContent.includes('分类验收 · 旧 Pocket') && document.body.textContent.includes('分类验收 · 旧耳机')))
+  const oldItem = upgraded.items.find(item => item.name === '分类验收 · 旧耳机')
+  await navigate(DEV, '/items/' + oldItem.id + '/edit')
+  await poll(() => !!document.querySelector('button[aria-label="选择分类"]'))
+  await ev(() => document.querySelector('button[aria-label="选择分类"]').click())
+  await poll(() => !!document.querySelector('dialog[aria-label="分类"] .category-options'))
+  check('旧物品再次编辑时图标面板定位到原大类和子分类', await ev(() => {
+    const picker = document.querySelector('dialog[aria-label="分类"]')
+    const root = picker.querySelector('.category-option[aria-pressed=true]')
+    return !!root?.querySelector('img') && root.textContent.trim() === '数码与电子' &&
+      picker.querySelector('[aria-label="子分类"] button[aria-pressed=true]')?.textContent.trim() === '音频设备'
+  }))
+  await button('摄影摄像')
+  await ev(() => [...document.querySelectorAll('dialog[aria-label="分类"] header button')].find(b => b.textContent === '取消').click())
+  await poll(() => !document.querySelector('dialog[aria-label="分类"]'))
+  assert.deepEqual(await readDev(), upgraded)
+  check('取消改分类后原物品和队列不变', await ev(() => document.querySelector('button[aria-label="选择分类"]').textContent.includes('音频设备')))
   await navigate(DEV,'/items/new')
   await poll(() => !!document.querySelector('button[aria-label="选择分类"]'))
   await ev(() => document.querySelector('button[aria-label="选择分类"]').click())
@@ -155,7 +183,7 @@ try {
   check('新增表单与分类页共享新增二级分类', await ev(() => ['摄影摄像','键鼠与输入设备','游戏设备','网络与智能设备','智能穿戴'].every(name => [...document.querySelectorAll('button')].some(button => button.textContent.trim() === name))))
   await button('摄影摄像')
   await poll(() => [...document.querySelectorAll('button[aria-pressed="true"]')].some(button => button.textContent.trim() === '摄影摄像'))
-  await ev(() => document.querySelector('dialog[aria-label="分类"] header button').click())
+  await button('完成')
   await poll(() => !document.querySelector('dialog[aria-label="分类"]'))
   await ev(() => document.querySelector('input[aria-label="物品名称"]').focus())
   await send('Input.insertText',{text:'分类验收 · 新摄影设备'})
@@ -166,7 +194,7 @@ try {
   const photo = created.categories.find(c => c.name === '摄影摄像')
   check('新二级分类可正常保存并显示物品', created.items.some(item => item.name === '分类验收 · 新摄影设备' && item.categoryId === photo.id))
   await navigate(DEV,'/categories')
-  check('保存后分类页件数实时更新', await ev(() => document.querySelector('main section button').textContent.includes('3 件') && [...document.querySelectorAll('main .grid a')].find(a => a.textContent.includes('摄影摄像')).textContent.includes('1 件')))
+  check('保存后分类页件数实时更新', await ev(() => document.querySelector('main section a').textContent.includes('3 件') && [...document.querySelectorAll('main .grid a')].find(a => a.textContent.includes('摄影摄像')).textContent.includes('1 件')))
   await shot('01-categories-light')
   await ev(() => localStorage.setItem('pil.theme','dark'))
   await navigate(DEV,'/categories')
@@ -210,5 +238,6 @@ try {
   await send('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1}).catch(()=>{})
   await writeFile(OUT + '/results.json',JSON.stringify(results,null,2)+'\n')
   ws.close()
-  await fetch(CDP + '/json/close/' + target.id).catch(()=>{})
+  await browser.send('Target.disposeBrowserContext', {browserContextId}).catch(()=>{})
+  browser.ws.close()
 }

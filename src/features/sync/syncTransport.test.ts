@@ -105,12 +105,12 @@ describe('请求头与错误分类', () => {
     if (!r.ok) expect(r.kind).toBe('unauthorized')
   })
 
-  it('409 → unknown（bootstrap 时表示空间已存在）', async () => {
+  it('仅创建时把 409 识别为空间已存在，推送仍是数据冲突', async () => {
     const { host } = makeHost({ status: 409 })
     const transport = new SyncTransport(host, config)
-    const r = await transport.bootstrap(config.secret, 'k1')
-    expect(r.ok).toBe(false)
-    if (!r.ok) expect(r.kind).toBe('unknown')
+    expect(await transport.bootstrap(config.secret, 'k1')).toEqual({ ok: false, kind: 'space-exists' })
+    expect(await transport.push([])).toEqual({ ok: false, kind: 'conflict', status: 409 })
+    expect(await transport.status()).toEqual({ ok: false, kind: 'unknown' })
   })
 
   it('5xx → server（退避重试）', async () => {

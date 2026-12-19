@@ -187,12 +187,16 @@ export class SyncTransport {
    * 刻意不要求认证 —— 它是"尚未存在 secret"时的入口。
    * 空间已存在时 Worker 返回 409，因此 B 设备误调也不会造成破坏。
    */
-  async bootstrap(secret: string, keyId: string): Promise<{ ok: boolean; kind?: SyncErrorKind; keyId?: string }> {
+  async bootstrap(secret: string, keyId: string): Promise<
+    { ok: true; keyId: string } | { ok: false; kind: SyncErrorKind | 'space-exists' }
+  > {
     const res = await this.call('/api/sync/bootstrap', {
       method: 'POST',
       body: { protocolVersion: SYNC_PROTOCOL_VERSION, secret, keyId },
       auth: false,
     })
+    // 仅创建接口的 409 表示空间已存在。推送的 409 仍按数据冲突处理。
+    if (res.status === 409) return { ok: false, kind: 'space-exists' }
     if (res.status === 0) return { ok: false, kind: 'offline' }
     if (res.status !== 200) return { ok: false, kind: classifyStatus(res.status) }
     const data = asRecord(res.data)

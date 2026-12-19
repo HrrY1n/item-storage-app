@@ -95,11 +95,11 @@ async function test(label, fn) {
     await browser.send('Target.disposeBrowserContext', { browserContextId })
   }
 }
-const seed = page => page.ev(`(async () => {
+const seed = (page, quantity) => page.ev(`(async () => {
   const { db } = await import('/src/db/db.ts');
   const { itemRepository } = await import('/src/db/repositories/itemRepository.ts');
   const category = (await db.categories.toArray()).find(category => category.parentId && !category.deletedAt);
-  const item = await itemRepository.create({ name: '审计夹具', categoryId: category.id, iconAssetId: 'preset-other', note: '', tagIds: [], status: 'owned', containerPath: '测试房间/抽屉', purchaseDate: '2026-10-20', purchasePriceCents: 12345, additionalCostCents: null, purchasePlatform: null, warrantyExpiresAt: null, disposedAt: null, disposalMethod: null, salePriceCents: null, disposalNote: null });
+  const item = await itemRepository.create({ name: '审计夹具', ...${JSON.stringify({quantity})}, categoryId: category.id, iconAssetId: 'preset-other', note: '', tagIds: [], status: 'owned', containerPath: '测试房间/抽屉', purchaseDate: '2026-10-20', purchasePriceCents: 12345, additionalCostCents: null, purchasePlatform: null, warrantyExpiresAt: null, disposedAt: null, disposalMethod: null, salePriceCents: null, disposalNote: null });
   return item.id;
 })()`)
 const item = (page, id) => page.ev(`import('/src/db/db.ts').then(({db}) => db.items.get(${JSON.stringify(id)}))`)
@@ -252,6 +252,63 @@ const holdRestore = page => page.ev(`(async () => {
 
 try {
   await verifyOrganizing({ test, field, pause })
+  await test('edit uses the creation picker and saves a nested category only on explicit save', async page => {
+    await page.send('Emulation.setDeviceMetricsOverride', {width:320, height:568, deviceScaleFactor:1, mobile:true})
+    await page.nav('/settings')
+    const id = await seed(page, 3)
+    const nested = await page.ev(`(async () => {
+      const {categoryRepository} = await import('/src/db/repositories/categoryRepository.ts')
+      const shoes = (await categoryRepository.listActive()).find(c => c.name === '鞋履')
+      return (await categoryRepository.create('跑步鞋', shoes.id)).id
+    })()`)
+    const picker = 'dialog[open][aria-label="分类"]'
+    const trigger = 'button[aria-label="选择分类"]'
+    const openPicker = async () => {
+      await page.wait(`!!document.querySelector('${trigger}')`, 'category trigger')
+      await page.ev(`document.querySelector('${trigger}').click()`)
+      await page.wait(`!!document.querySelector('${picker} .category-options img')`, 'category images')
+      await pause(400)
+    }
+    const before = await restoreState(page)
+    const original = before.items[0]
+    assert.equal(original.quantity, 3)
+    await page.nav('/items/new')
+    await openPicker()
+    const groups = `[...document.querySelectorAll('${picker} .category-option')].map(b => [b.textContent,b.querySelector('img').src])`
+    const createOptions = await page.ev(groups)
+    assert(createOptions.length > 1)
+    await page.click('取消', picker + ' header button')
+    await page.wait(`!document.querySelector('${picker}')`, 'closed new item picker')
+    await page.nav('/items/' + id + '/edit')
+    await openPicker()
+    assert.deepEqual(await page.ev(groups), createOptions)
+    await page.click('衣物与穿搭', picker + ' .category-option')
+    await page.click('鞋履 / 跑步鞋', picker + ' [aria-label="子分类"] button')
+    await page.click('完成', picker + ' header button')
+    await page.wait(`!document.querySelector('${picker}')`, 'applied category to draft')
+    const path = `document.querySelector('${trigger} .detail-select-value').textContent`
+    assert.equal(await page.ev(path), '衣物与穿搭 / 鞋履 / 跑步鞋')
+    await openPicker()
+    assert(await page.ev(`(() => {
+      const selected = document.querySelector('${picker} [aria-label="子分类"] button[aria-pressed=true]')
+      const r = selected.getBoundingClientRect()
+      return selected.textContent === '鞋履 / 跑步鞋' && r.bottom <= innerHeight && r.height >= 44 &&
+        selected.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2))
+    })()`), 'active nested category visible and reachable on reopen')
+    await page.shot('edit-category-nested')
+    await page.click('数码与电子', picker + ' .category-option')
+    await page.click('取消', picker + ' header button')
+    await page.wait(`!document.querySelector('${picker}')`, 'cancelled picker')
+    assert.equal(await page.ev(path), '衣物与穿搭 / 鞋履 / 跑步鞋')
+    assert.deepEqual(await restoreState(page), before)
+    await page.click('保存', 'header button')
+    await page.wait(`import('/src/db/db.ts').then(async ({db}) => (await db.items.get('${id}')).categoryId === '${nested}')`, 'saved category')
+    const saved = await item(page, id)
+    for (const key of ['id', 'name', 'purchasePriceCents', 'containerPath', 'quantity', 'iconAssetId']) {
+      assert.deepEqual(saved[key], original[key], key)
+    }
+    return { sharedPicker:true, nested:true, queueUntouchedUntilSave:true, otherFieldsKept:true }
+  })
   await verifyJoin({ test, seed, escapeDialog })
   await test('stale preview rejects replaced queue IDs and a write while waiting for the transaction', async page => {
     await offline(page)
@@ -541,6 +598,11 @@ try {
     await enable(page)
     await page.wait(`[...document.querySelectorAll('button')].some(el => el.textContent.includes('关闭同步'))`, 'enabled settings without reload')
     await page.click('关闭同步')
+    await page.wait(`document.querySelector('dialog[open]')?.innerText.includes('请先保存恢复码')`, 'warn before disconnecting')
+    await page.click('取消', 'dialog button')
+    assert.deepEqual(await state(page), {enabled:true, credentialsCleared:false})
+    await page.click('关闭同步')
+    await page.click('确认关闭', 'dialog button')
     await page.wait(`!!document.querySelector('input[placeholder="粘贴恢复码"]') && !document.body.innerText.includes('关闭同步')`, 'disabled settings without reload')
     assert.deepEqual(await state(page), {enabled:false, credentialsCleared:true})
     assert.equal(await page.ev(`import('/src/db/db.ts').then(({db}) => db.syncQueue.count())`), queued)

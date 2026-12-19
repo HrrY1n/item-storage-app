@@ -195,6 +195,30 @@ export function formatRelativeTime(iso: string | null, now: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
+/** 只显示已知错误的处理建议，避免把内部错误或服务端原文显示在设置页。 */
+export function syncFailureMessage(reason: string, step: 'create' | 'join' | 'sync' = 'sync'): string {
+  switch (reason) {
+    case 'offline':
+      return '无法连接云端，请检查网络后重试'
+    case 'unauthorized':
+      if (step === 'join') return '恢复码无效，请从已连接的设备重新复制'
+      if (step === 'create') return '云端未允许创建，请检查同步服务设置'
+      return '连接凭据无效，请核对原恢复码'
+    case 'rate-limited':
+      return '请求过于频繁，请稍后重试'
+    case 'server':
+      return '云端服务暂时不可用，请稍后重试'
+    case 'protocol':
+      return '同步版本不兼容，请检查应用和同步服务是否已更新'
+    case 'conflict':
+      return '同步遇到数据冲突，请检查记录后重试'
+    default:
+      if (step === 'join') return '暂时无法验证恢复码，请稍后重试'
+      if (step === 'create') return '未能确认创建结果，请稍后重试'
+      return '同步未完成，请稍后重试'
+  }
+}
+
 /** 把状态摘要翻成设置页那一行文案 */
 export function syncSummaryToMessage(s: SyncStatusSummary, now: number): string {
   switch (s.kind) {
@@ -203,7 +227,7 @@ export function syncSummaryToMessage(s: SyncStatusSummary, now: number): string 
     case 'needs-setup':
       return '尚未完成配对'
     case 'synced':
-      return `已同步 · ${formatRelativeTime(s.lastSyncAt, now)}`
+      return s.lastSyncAt ? `已同步 · ${formatRelativeTime(s.lastSyncAt, now)}` : '等待首次同步'
     case 'pending':
       return `${s.pendingCount} 项待同步`
     case 'syncing':
@@ -211,6 +235,6 @@ export function syncSummaryToMessage(s: SyncStatusSummary, now: number): string 
     case 'offline':
       return s.pendingCount > 0 ? `离线 · ${s.pendingCount} 项待同步` : '离线 · 联网后会自动同步'
     case 'error':
-      return `同步失败（${s.message}）· ${s.pendingCount} 项待同步`
+      return syncFailureMessage(s.message) + (s.pendingCount ? ` · ${s.pendingCount} 项待同步` : '')
   }
 }

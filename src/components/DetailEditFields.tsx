@@ -1,9 +1,11 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { Fragment, useId, useRef, useState, type ReactNode } from 'react'
+import { getIconPath } from '../data/icons'
 import type { Category, Tag } from '../domain/types'
 import { categoryPath } from '../domain/categoryTree'
 import { isPurchasePlatform, platformLabel, PURCHASE_PLATFORMS } from '../domain/purchase'
 import { tagRepository } from '../db/repositories/tagRepository'
 import type { DetailDraft } from '../features/ui/detailDraft'
+import CategoryPicker from './CategoryPicker'
 import QuantityPriceFields from './QuantityPriceFields'
 import StorageLocationField from './StorageLocationField'
 import DateField from './DateField'
@@ -33,15 +35,30 @@ export function DetailPurchaseFields({ draft, patch, categories, maxPurchaseDate
   disposed: boolean
   draft: DetailDraft; patch: (fields: Partial<DetailDraft>) => void; categories: Category[]; maxPurchaseDate: string
 }) {
-  const category = categoryPath(categories, draft.categoryId)
+  const category = categories.find(c => c.id === draft.categoryId)
+  const categoryLabel = useId()
+  const path = categoryPath(categories, draft.categoryId) || '未分类'
   return <div className="grid grid-cols-2 gap-3">
     <div className="col-span-2 min-w-0"><StorageLocationField label={disposed ? '原位置' : '存放位置'} value={draft.containerPath} onChange={containerPath => patch({ containerPath })} /></div>
     <div className="col-span-2 divide-y divide-line-inner">
-      <PurchaseSelect label="分类" value={draft.categoryId} description={category || '未分类'} onChange={categoryId => patch({ categoryId })}>
-        {!category && <option value={draft.categoryId} disabled>未分类</option>}
-        {categories.map(c =>
-          <option key={c.id} value={c.id}>{categoryPath(categories, c.id)}</option>)}
-      </PurchaseSelect>
+      <CategoryPicker categories={categories} value={draft.categoryId} onChange={categoryId => patch({ categoryId })}>
+        {open => <button type="button" aria-label="选择分类" aria-haspopup="dialog" aria-describedby={categoryLabel}
+          className="detail-select-row w-full text-left focus-visible:outline-offset-[-2px]" onClick={open}>
+          <span className="flex items-center gap-1.5 text-secondary text-ink-secondary">
+            <img src={getIconPath(category?.iconKey ?? 'other')} width="24" height="24" alt="" draggable={false} />
+            分类
+          </span>
+          <span id={categoryLabel} className="detail-select-value text-body text-ink-primary">
+            {path.split(' / ').map((name, index) => (
+              <Fragment key={index}>
+                {index > 0 && ' / '}
+                <span className="inline-block max-w-full align-top text-balance">{name}</span>
+              </Fragment>
+            ))}
+          </span>
+          <span className="detail-select-chevron" aria-hidden="true" />
+        </button>}
+      </CategoryPicker>
       <PurchaseSelect label="购买来源" value={draft.platform ?? ''} description={draft.platform ? platformLabel(draft.platform) : '未填写'}
         onChange={value => patch({ platform: isPurchasePlatform(value) ? value : null })}>
         <option value="">未填写</option>

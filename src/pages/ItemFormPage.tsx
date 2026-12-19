@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { useBlocker, useLocation, useNavigate } from 'react-router'
 import { useItemPanel } from '../components/ItemPanel'
 import { childrenOf } from '../domain/categoryTree'
-import { getIconPath, presetIconOfAssetId } from '../data/icons'
+import { presetIconOfAssetId } from '../data/icons'
 import type { Asset, ItemStatus, PurchasePlatform } from '../domain/types'
 import { ITEM_STATUS_LABELS } from '../domain/lifecycle'
 import {
@@ -27,6 +27,7 @@ import { itemRepository } from '../db/repositories/itemRepository'
 import { tagRepository } from '../db/repositories/tagRepository'
 import PageHeader from '../components/PageHeader'
 import ModalSheet from '../components/ModalSheet'
+import CategoryPicker from '../components/CategoryPicker'
 import TagChip from '../components/TagChip'
 import WishRating from '../components/WishRating'
 import ConfirmDialog from '../components/Dialogs'
@@ -148,13 +149,10 @@ export default function ItemFormPage() {
   const quantity = Number(quantityText)
   const [wishRating, setWishRating] = useState(0)
   const [tagEntryOpen, setTagEntryOpen] = useState(false)
-  const [categoryOpen, setCategoryOpen] = useState(false)
   const [sourceOpen, setSourceOpen] = useState(false)
   const [pendingPlatform, setPendingPlatform] = useState<PurchasePlatform | null>(null)
   const [name, setName] = useState(() => recognized?.name ??
     (itemPanelBackground(location)?.pathname === '/search' && typeof location.state?.initialName === 'string' ? location.state.initialName : ''))
-  const [rootId, setRootId] = useState<string | null>(null)
-  const [pendingCategory, setPendingCategory] = useState<string | null>(null)
   const [tagIds, setTagIds] = useState<string[]>([])
   const [note, setNote] = useState(recognized?.note ?? '')
   const [newTagName, setNewTagName] = useState('')
@@ -195,10 +193,8 @@ export default function ItemFormPage() {
     const match = matchRecognitionCategory(recognized?.categoryName ?? null, categories)
       ?? categories.find(category => category.id === source.categoryId)
     if (match) {
-      setRootId(match.parentId ?? match.id)
       setCategoryId(match.id)
     } else if (root) {
-      setRootId(root.id)
       setCategoryId(childrenOf(categories, root.id)[0]?.id ?? root.id)
     }
     setInitialized(true)
@@ -272,8 +268,6 @@ export default function ItemFormPage() {
     return pending
   }
 
-  const roots = childrenOf(categories, null)
-  const childCategories = rootId ? childrenOf(categories, rootId) : []
   const canSave = name.trim().length > 0 && !!chosenCategory && !saving && !mediaBusy && !addingTag
   const currentIcon = presetIconOfAssetId(iconAssetId)
   // 优先用资产表解析（兼容未来的 AI / 拍照资产），缺失时回落到包内 preset 路径
@@ -415,11 +409,9 @@ export default function ItemFormPage() {
           placeholder="物品描述" rows={note.includes('\n') ? 3 : 1}
           className="field-control min-h-11 w-full resize-none rounded-control bg-surface px-4 py-3 text-body text-ink-primary placeholder:text-ink-tertiary sm:resize-y"/>
         <div className="grid grid-cols-2 gap-3">
-          <FieldTile label="分类" value={categoryLabel} symbol="category" onClick={() => {
-            setRootId(chosenCategory?.parentId ?? chosenCategory?.id ?? roots[0]?.id ?? null)
-            setPendingCategory(chosenCategory?.id ?? null)
-            setCategoryOpen(true)
-          }}/>
+          <CategoryPicker categories={categories} value={categoryId} onChange={setCategoryId}>
+            {open => <FieldTile label="分类" value={categoryLabel} symbol="category" onClick={open}/>}
+          </CategoryPicker>
           <FieldTile label="状态" value={chosenStatusLabel} symbol={status === 'wishlist' ? 'wishlist' : 'owned'} onClick={() => setStatusOpen(true)}/>
           {status !== 'wishlist' && <FieldTile label="购买来源" value={purchasePlatform ? platformLabel(purchasePlatform) : '请选择'} symbol="platform" onClick={() => {
             setPendingPlatform(purchasePlatform)
@@ -601,36 +593,6 @@ export default function ItemFormPage() {
         </div>
       </ModalSheet>
 
-      <ModalSheet open={categoryOpen} onClose={() => setCategoryOpen(false)} label="分类" variant="picker">
-        <header className="flex min-h-14 items-center justify-between border-b border-line px-4">
-          <h2 tabIndex={-1} data-modal-autofocus className="text-section text-ink-primary outline-none">分类</h2>
-          <button type="button" disabled={!pendingCategory || !categories.some(c => c.id === pendingCategory)}
-            onClick={() => {setCategoryId(pendingCategory); setCategoryOpen(false)}}
-            className="min-h-11 rounded-pill px-4 text-secondary text-accent disabled:opacity-40">完成</button>
-          <button type="button" onClick={() => setCategoryOpen(false)} className="order-first min-h-11 px-4 text-secondary text-ink-secondary">取消</button>
-        </header>
-        <div className="min-h-0 flex-1 overflow-y-auto p-4 pb-[calc(24px+env(safe-area-inset-bottom))]">
-          <div className="category-options">
-            {roots.map(category => <button key={category.id} type="button" aria-pressed={rootId === category.id}
-              className="choice-chip category-option flex min-h-20 flex-col items-center justify-center gap-1 px-1 py-2 text-caption"
-              onClick={() => {
-                if (category.id === rootId) return
-                setRootId(category.id)
-                setPendingCategory(chosenCategory?.parentId === category.id ? chosenCategory.id : category.id)
-              }}>
-              <img src={getIconPath(category.iconKey ?? 'other')} width="36" height="36" alt="" draggable={false}/>
-              {category.name}
-              <svg className="selection-mark" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m4.5 8 2.4 2.4 4.6-5"/></svg>
-            </button>)}
-          </div>
-          {childCategories.length > 0 && <div className="mt-5 grid grid-cols-2 gap-2" role="group" aria-label="子分类">
-            <p className="col-span-2 mb-1 px-1 text-label text-ink-tertiary">子分类</p>
-            <ChipButton label="直接归入大类" selected={pendingCategory === rootId} onClick={() => setPendingCategory(rootId)} />
-            {childCategories.map(category => <ChipButton key={category.id} label={category.name} selected={pendingCategory === category.id} onClick={() => setPendingCategory(category.id)} />)}
-          </div>}
-        </div>
-      </ModalSheet>
-
       <ModalSheet open={sourceOpen} onClose={() => setSourceOpen(false)} label="购买来源" variant="picker" size="compact">
         <header className="flex min-h-14 items-center justify-between border-b border-line px-4">
           <h2 tabIndex={-1} data-modal-autofocus className="text-section text-ink-primary outline-none">购买来源</h2>
@@ -651,7 +613,7 @@ export default function ItemFormPage() {
           if (values.name != null) setName(values.name)
           if (values.note != null) setNote(values.note)
           const category = matchRecognitionCategory(values.categoryName ?? null, categories)
-          if (category) { setCategoryId(category.id); setRootId(category.parentId ?? category.id) }
+          if (category) setCategoryId(category.id)
           if (status !== 'wishlist') {
             if (values.priceText != null) setPriceText(values.priceText)
             if (values.purchaseDate != null) setPurchaseDate(values.purchaseDate)

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import ConfirmDialog, { AlertDialog } from '../components/Dialogs'
 import JoinSyncDialog from '../components/JoinSyncDialog'
+import SyncSetup from '../components/SyncSetup'
 import OverviewBackButton from '../components/OverviewBackButton'
 import RestoreBackupDialog from '../components/RestoreBackupDialog'
 import SegmentedControl from '../components/SegmentedControl'
@@ -14,14 +15,11 @@ import { isStandalone } from '../services/pwa'
 import { isIosApp } from '../services/apiClient'
 import { usePwaUpdate, useUpdateGuard } from '../features/pwa/PwaUpdateContext'
 import { useSync } from '../features/sync/SyncContext'
-import { syncSummaryToMessage } from '../features/sync/syncPolicy'
+import { syncFailureMessage, syncSummaryToMessage } from '../features/sync/syncPolicy'
 import { syncRepository } from '../db/repositories/syncRepository'
 import {
   commitJoin,
-  createSyncSpace,
   currentPairingCode,
-  hasSyncSpace,
-  parsePairingCode,
   type PairingPayload,
   validateJoinPairingCode,
 } from '../services/syncService'
@@ -183,25 +181,12 @@ export default function SettingsPage() {
     }
   }
 
-  /* ---------------- 云端同步（Phase 3B / 3B.1） ---------------- */
   const [syncing, setSyncing] = useState(false)
   const [busySync, setBusySync] = useState(false)
-  /**
-   * 恢复码：**从本地凭据重建**，不是一次性 toast。
-   * 刷新 / PWA 重启后仍能重新取到（最终审查第 3 条）。
-   *
-   * ⭐ Phase 3B.1 的产品定位变化：真实使用是"只有一台主力手机"，
-   *   所以这个词的主要用途不是"给第二台设备配对"，而是
-   *   **换手机 / Safari 清了网站数据之后，用它重新连回云端数据**。
-   *   协议格式一点没变（仍是 keyId + secret），只是含义说清楚。
-   */
+  const [confirmDisable, setConfirmDisable] = useState(false)
+  const disabling = useRef(false)
   const [pairingCode, setPairingCode] = useState<string | null>(null)
-  /** 恢复码是否展开显示（默认收起 —— 它等同于凭据，不该一直摊在屏幕上） */
-  const [recoveryVisible, setRecoveryVisible] = useState(false)
-  /** 刚创建完同步空间 → 强制展示一次恢复码并给出保存提醒 */
   const [justCreatedRecovery, setJustCreatedRecovery] = useState(false)
-  const [codeInput, setCodeInput] = useState('')
-  const validating = useRef(false)
   const pageGeneration = useRef(0)
   useLayoutEffect(() => () => {
     // 历史返回或原生导航可能先于云端核对完成。卸载时立即撤销尚未提交的选择。
@@ -214,40 +199,39 @@ export default function SettingsPage() {
   } | null>(null)
 
   useUpdateGuard(
-    codeInput.length > 0 || busySync || pendingJoin !== null || recoveryVisible ||
+    busySync || confirmDisable || pendingJoin !== null || pairingCode !== null ||
       busy !== null || pending !== null || expiredFile !== null,
     'settings-data',
   )
 
-  const online = typeof navigator === 'undefined' ? true : navigator.onLine !== false
-
-  // ⭐ 页面挂载 / 刷新后：从本地已有凭据重建配对码（不发网络请求、不调 bootstrap）
+  const [online, setOnline] = useState(() => navigator.onLine !== false)
   useEffect(() => {
-    let cancelled = false
-    void (async () => {
-      const exists = await hasSyncSpace()
-      const code = exists ? await currentPairingCode() : null
-      if (cancelled) return
-      setPairingCode(code)
-      if (!exists) {
-        setRecoveryVisible(false)
-        setJustCreatedRecovery(false)
-      }
-    })()
+    const update = () => setOnline(navigator.onLine !== false)
+    window.addEventListener('offline', update)
+    window.addEventListener('online', update)
     return () => {
-      cancelled = true
+      window.removeEventListener('offline', update)
+      window.removeEventListener('online', update)
+    }
+  }, [])
+
+  // 已连接设备只在用户主动查看时读取恢复码。关闭同步或恢复备份后收起。
+  useEffect(() => {
+    if (!syncEnabled) {
+      setConfirmDisable(false)
+      setPairingCode(null)
+      setJustCreatedRecovery(false)
     }
   }, [syncEnabled])
 
-
   const handleSyncNow = async () => {
-    if (syncing) return
+    if (syncing || busySync || busy || !online) return
     setSyncing(true)
     try {
       const outcome = await syncNow()
       if (outcome.ok) show('同步完成')
       else if (outcome.errorKind === null) show('当前无法同步，请检查连接和同步设置')
-      else show('同步失败，请稍后重试')
+      else show(syncFailureMessage(outcome.errorKind), 3500)
     } catch {
       show('同步失败，请稍后重试')
     } finally {
@@ -255,71 +239,13 @@ export default function SettingsPage() {
     }
   }
 
-  /**
-   * 入口 A：创建新的同步空间（会立即启用并上传本机数据）。
-   *
-   * ⭐ 创建成功后**必须让用户看到并保存恢复码** ——
-   *   手机丢失 / PWA 数据被清 / Safari 清了网站数据之后，
-   *   本机 syncState 里的 secret 会一起消失。没有恢复码，
-   *   即使 D1 里的数据还在，也认证不回原来的同步空间。
-   */
-  const handleCreateSpace = async () => {
-    setBusySync(true)
-    try {
-      await createSyncSpace()
-      // 恢复码从本地凭据重建（不依赖 useState，刷新后也能取到）
-      const code = await currentPairingCode()
-      setPairingCode(code)
-      setJustCreatedRecovery(true)
-      setRecoveryVisible(true)
-      show('同步已开启，请保存恢复码')
-      const outcome = await syncNow()
-      if (!outcome.ok) show('同步空间已创建，但首次同步失败，请稍后重试')
-    } catch {
-      show('创建失败，请检查网络后重试')
-    } finally {
-      setBusySync(false)
-    }
-  }
-
-  /**
-   * 入口 B 步骤 1：粘贴配对码并**只做校验**。
-   * ⭐ 此刻不写任何本地凭据、不启用同步 —— 用户还没决定数据方向，
-   *   若这里就同步，会把本机数据推上去污染未确认的状态。
-   */
-  const handleJoin = async () => {
-    if (validating.current || pendingJoin || busySync || busy) return
-    validating.current = true
-    setBusySync(true)
-    try {
-      const payload = parsePairingCode(codeInput.trim())
-      if (payload === null) {
-        show('恢复码格式不正确')
-        return
-      }
-      const result = await validateJoinPairingCode(payload)
-      if (!result.ok) {
-        const messages = {
-          unauthorized: '恢复码无效，请确认后重新粘贴',
-          protocol: '同步版本不兼容，请检查应用和同步服务是否已更新',
-          offline: '当前无法连接同步服务，请检查网络后重试',
-          'rate-limited': '验证请求过于频繁，请稍后重试',
-          server: '云同步服务暂时不可用，请稍后重试',
-          unknown: '暂时无法验证恢复码，请稍后重试',
-          conflict: '同步服务未能完成验证，请稍后重试',
-        }
-        show(messages[result.reason])
-        return
-      }
-      // 校验通过 → 暂存待确认的方向（仍未启用同步）
-      setPendingJoin({ payload, recordCount: result.recordCount })
-      setCodeInput('')
-    } catch {
-      show('暂时无法验证恢复码，请稍后重试')
-    } finally {
-      validating.current = false
-      setBusySync(false)
-    }
+  // 云端登记和本机保存均已完成。首次传输失败只能重试同步，不能再创建空间。
+  const handleCreated = async (code: string) => {
+    setPairingCode(code)
+    setJustCreatedRecovery(true)
+    const outcome = await syncNow().catch(() => null)
+    if (outcome?.ok) show('同步已开启，请保存恢复码')
+    else show('空间已创建，首次同步未完成。请点「立即同步」重试。', 5000)
   }
 
   // 只有用户明确选择方向才提交。配对事务失败前可重试，提交后只能重试同步。
@@ -333,7 +259,7 @@ export default function SettingsPage() {
         const latest = await validateJoinPairingCode(payload)
         if (generation !== pageGeneration.current) return false
         if (!latest.ok) {
-          setPendingJoin({ payload, recordCount, error: '无法核对云端记录，未清空本机。请稍后重试。' })
+          setPendingJoin({ payload, recordCount, error: `无法核对云端记录，未清空本机。${syncFailureMessage(latest.reason, 'join')}。` })
           return false
         }
         if (latest.recordCount !== recordCount) {
@@ -347,7 +273,7 @@ export default function SettingsPage() {
       return false
     }
 
-    setRecoveryVisible(false)
+    setPairingCode(null)
     setJustCreatedRecovery(false)
     const outcome = await syncNow().catch(() => null)
     setPendingJoin(null)
@@ -373,10 +299,19 @@ export default function SettingsPage() {
 
   /** 关闭同步：清凭据但保留待推条目（用户数据一条不丢） */
   const handleDisableSync = async () => {
-    await syncRepository.disable()
-    setPairingCode(null)
-    setPendingJoin(null)
-    show('已关闭同步，本地数据不受影响')
+    if (disabling.current || !syncEnabled) return
+    disabling.current = true
+    setConfirmDisable(false)
+    try {
+      await syncRepository.disable()
+      setPairingCode(null)
+      setPendingJoin(null)
+      show('已关闭同步，本地数据不受影响')
+    } catch {
+      show('未能关闭同步，请稍后重试')
+    } finally {
+      disabling.current = false
+    }
   }
 
   /** 手动检查更新：强制忽略节流；结果用 toast 反馈，不制造版本管理页面 */
@@ -454,138 +389,101 @@ export default function SettingsPage() {
         <RowLink to="/settings/icons" label="物品图标库" hint={`浏览全部内置图标（共 ${PRESET_ICONS.length} 个）`} />
       </Group>
 
-      {/*──────── 云端同步（Phase 3B / 3B.1）────────*/}
       <Group title="云端同步">
-        <p className="bg-accent-soft px-4 py-3 text-secondary leading-relaxed text-ink-primary">
-          <strong>照片和贴纸文件只保存在本机。</strong>云端仅同步引用，换机请用 ZIP 备份迁移文件。
-        </p>
-        {syncSummary === null || syncSummary.kind === 'disabled' ? (
-          <>
-            <div className="px-4 pb-3 pt-3 text-caption leading-relaxed text-ink-tertiary">
-              数据始终首先保存在本机。开启后，联网时会自动同步到你的私人云端，
-              用于换机恢复，也可以连接其他设备。
-            </div>
-            <RowButton
-              label="开启云端同步"
-              hint="在本机开启同步，并生成恢复码"
-              onClick={() => void handleCreateSpace()}
-              disabled={busySync || busy !== null || !online}
-            />
-            <div className="px-4 py-3">
-              <p className="mb-2 text-caption text-ink-tertiary">
-                换过手机，或在别的设备上开启过？在这里粘贴当时的恢复码。
-              </p>
-              <div className="field-shell flex gap-2 rounded-lg border border-line px-3 py-2">
-                <input
-                  type="text"
-                  autoComplete="off"
-                  spellCheck={false}
-                  disabled={busySync}
-                  value={codeInput}
-                  onChange={(e: ChangeEvent<HTMLInputElement>) => setCodeInput(e.target.value)}
-                  placeholder="粘贴恢复码"
-                  className="min-w-0 flex-1 bg-transparent text-body outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => void handleJoin()}
-                  disabled={busySync || busy !== null || codeInput.trim() === ''}
-                  className="shrink-0 rounded-md px-2 py-1 text-body text-accent disabled:opacity-40"
-                >
-                  连接
-                </button>
-              </div>
-            </div>
-            <p className="px-4 pb-3 text-caption leading-relaxed text-ink-tertiary">
-              同步是可选项：关闭时数据只保存在本机。离线时一切照常可用，联网后自动追赶。
-            </p>
-          </>
+        {syncSummary === null ? (
+          <p role="status" className="p-4 text-secondary text-ink-secondary">正在读取同步状态…</p>
+        ) : !syncEnabled ? (
+          <SyncSetup
+            online={online}
+            busy={busySync}
+            blocked={busy !== null || pendingJoin !== null}
+            onBusy={setBusySync}
+            onValidated={setPendingJoin}
+            onCreated={handleCreated}
+          />
         ) : (
           <>
-            <RowButton
-              label="立即同步"
-              hint={syncSummaryToMessage(syncSummary, Date.now())}
-              onClick={() => void handleSyncNow()}
-              disabled={syncing || !online}
-            />
+            <div className="flex items-center gap-3 p-4">
+              <div className="min-w-0 flex-1">
+                <h3 className="flex items-center gap-2 text-item text-ink-primary">
+                  <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    className="shrink-0 text-accent" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M6 19a5 5 0 0 1-.8-9.94 7 7 0 0 1 13.7.94A4.5 4.5 0 0 1 18 19Z" />
+                    <path d="m9 12 2 2 4-4" />
+                  </svg>
+                  已连接云端
+                </h3>
+                <p role="status" className="mt-1 text-secondary text-ink-secondary">
+                  {syncSummaryToMessage(online ? syncSummary : {
+                    kind: 'offline', pendingCount: 'pendingCount' in syncSummary ? syncSummary.pendingCount : 0,
+                  }, Date.now())}
+                </p>
+              </div>
+              <button type="button" disabled={syncing || busySync || !!busy || !online} onClick={handleSyncNow}
+                className="min-h-11 shrink-0 rounded-pill bg-accent-soft px-3 text-secondary font-medium text-accent active:opacity-75 disabled:opacity-60">
+                {syncing || busySync ? '同步中…' : '立即同步'}
+              </button>
+            </div>
 
-            {/* 恢复码：默认收起，按需展开。它**等同于同步凭据**，不该一直摊在屏幕上。
-                值由本地凭据重建，刷新 / 重启后照样能取到（不是一次性提示）。 */}
-            {!recoveryVisible ? (
+            {!pairingCode ? (
               <RowButton
                 label="查看恢复码"
-                hint="换机或本机数据丢失后，用它重新连接云端"
+                hint="换机或重新连接时使用"
                 onClick={() => {
-                  void (async () => {
-                    const code = await currentPairingCode()
-                    if (code === null) {
-                      show('尚未创建同步空间')
-                      return
-                    }
-                    setPairingCode(code)
-                    setRecoveryVisible(true)
-                  })()
+                  void currentPairingCode().then(code => {
+                    if (code) setPairingCode(code)
+                    else show('本机没有保存恢复码')
+                  }).catch(() => show('无法读取本机恢复码，请稍后重试'))
                 }}
                 disabled={busySync}
               />
             ) : (
-              <div className="px-4 py-3">
-                <p className="mb-2 text-caption text-ink-tertiary">
-                  换手机、或本机数据被清除后，用这段恢复码重新连接云端数据。
+              <div className="px-4 pb-2 pt-3">
+                <h3 className="text-item">{justCreatedRecovery ? '请保存恢复码' : '恢复码'}</h3>
+                <p className="mt-1 text-secondary text-ink-secondary">凭此码可以访问云端数据，请勿分享。ZIP 备份不含恢复码。</p>
+                <p className="mt-3 select-all break-all rounded-lg bg-surface-sunken px-3 py-2 font-mono text-caption text-ink-secondary">
+                  {pairingCode}
                 </p>
-                <div className="flex items-start gap-2">
-                  <p className="min-w-0 flex-1 select-text break-all rounded-lg bg-surface-sunken px-3 py-2 text-caption text-ink-secondary">
-                    {pairingCode}
-                  </p>
-                  <button
-                    type="button"
-                    disabled={!pairingCode}
-                    onClick={() => void handleCopyCode()}
-                    className="shrink-0 rounded-md px-2 py-1 text-body text-accent"
-                  >
-                    复制
+                <div className="mt-1 flex items-center justify-between">
+                  <button type="button" onClick={() => void handleCopyCode()} className="min-h-11 rounded-md text-secondary font-medium text-accent">
+                    复制恢复码
+                  </button>
+                  <button type="button" onClick={() => { setPairingCode(null); setJustCreatedRecovery(false) }}
+                    className="min-h-11 min-w-11 rounded-md text-secondary text-ink-secondary">
+                    {justCreatedRecovery ? '我已保存恢复码' : '收起'}
                   </button>
                 </div>
-
-                {/* ⭐ 明确警告：恢复码 = 同步凭据 */}
-                <p className="mt-2 text-caption leading-relaxed text-danger">
-                  {justCreatedRecovery
-                    ? '请立刻保存恢复码。更换手机或本机数据丢失后，需要它才能重新连接云端数据。'
-                    : '恢复码等同于同步凭据，不要公开分享，也不要发给他人。'}
-                </p>
-
-                {justCreatedRecovery && (
-                  <button
-                    type="button"
-                    onClick={() => setJustCreatedRecovery(false)}
-                    className="mt-2 rounded-md px-2 py-1 text-body text-accent"
-                  >
-                    我已保存恢复码
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRecoveryVisible(false)
-                    setJustCreatedRecovery(false)
-                  }}
-                  className="mt-1 rounded-md px-2 py-1 text-caption text-ink-tertiary"
-                >
-                  收起
-                </button>
               </div>
             )}
 
-            {syncEnabled && (
-              <RowButton
-                label="关闭同步"
-                hint="清理解锁凭据，本地数据与待同步改动都保留"
-                onClick={() => void handleDisableSync()}
-              />
-            )}
+            <RowButton
+              label="关闭同步"
+              hint="仅断开本机，重新连接需要恢复码"
+              disabled={busySync || syncing || !!busy}
+              onClick={() => setConfirmDisable(true)}
+            />
           </>
         )}
+        <p className="flex items-start gap-2 px-4 py-3 text-caption leading-relaxed text-ink-secondary">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            className="mt-0.5 shrink-0" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="4" />
+            <circle cx="8.5" cy="8.5" r="1.5" />
+            <path d="m3 17 4-4 3 3 6-6 5 5" />
+          </svg>
+          <span>照片和贴纸文件只保存在本机。<span className="inline-block">换机请用 ZIP 备份。</span></span>
+        </p>
       </Group>
+
+      <ConfirmDialog
+        open={confirmDisable && syncEnabled}
+        title="关闭本机同步？"
+        message="请先保存恢复码，重新连接时需要它。关闭后会移除本机连接凭据，本机数据、待同步改动和云端记录都会保留。"
+        confirmLabel="确认关闭"
+        danger
+        onConfirm={() => void handleDisableSync()}
+        onCancel={() => setConfirmDisable(false)}
+      />
 
       {pendingJoin && (
         <JoinSyncDialog

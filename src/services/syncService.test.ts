@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../db/db'
 import { syncRepository } from '../db/repositories/syncRepository'
 import { itemRepository } from '../db/repositories/itemRepository'
 import {
   commitJoin,
+  createSyncSpace,
   currentPairingCode,
   encodePairingCode,
   hasSyncSpace,
@@ -58,6 +59,71 @@ beforeEach(async () => {
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     deletedAt: null,
+  })
+})
+
+describe('首次创建与已有同步空间隔离', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it.each([
+    [409, 'space-exists'], [401, 'unauthorized'], [429, 'rate-limited'], [503, 'server'],
+    [426, 'protocol'], [200, 'protocol'], [400, 'unknown'],
+  ] as const)('创建被拒绝或回执无效时保留原始本机数据、队列和会话 (%s)', async (status, kind) => {
+    await itemRepository.create(baseInput)
+    await syncRepository.enqueueDelete('tag', 'pending-tag')
+    const items = await db.items.toArray()
+    const queue = await db.syncQueue.toArray()
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(
+      { error: status === 409 ? 'sync-space-already-exists' : 'test-error' }, { status },
+    ))
+    expect(await createSyncSpace()).toEqual({ ok: false, kind })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(await db.items.toArray()).toEqual(items)
+    expect(await db.syncQueue.toArray()).toEqual(queue)
+    expect(await syncRepository.getState()).toBeNull()
+  })
+
+  it('已配对时不申请新空间，不更换恢复码、游标或待同步队列', async () => {
+    await itemRepository.create(baseInput)
+    await syncRepository.initCredentials('a'.repeat(40), 'old', { enabled: true, lastPulledRevision: 17 })
+    const session = await syncRepository.getState()
+    const queue = await db.syncQueue.toArray()
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected network'))
+    expect(await createSyncSpace()).toEqual({ ok: false, kind: 'space-exists' })
+    expect(fetch).not.toHaveBeenCalled()
+    expect(await syncRepository.getState()).toEqual(session)
+    expect(await db.syncQueue.toArray()).toEqual(queue)
+  })
+
+  it('请求期间另一窗口建立连接时保留后来建立的会话', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      await syncRepository.initCredentials('a'.repeat(40), 'paired', { enabled: true, lastPulledRevision: 23 })
+      return Response.json({ protocolVersion: 3, keyId: 'created' })
+    })
+    expect(await createSyncSpace()).toEqual({ ok: false, kind: 'space-exists' })
+    expect(await syncRepository.getState()).toMatchObject({ keyId: 'paired', lastPulledRevision: 23 })
+  })
+
+  it('成功时展示与本机保存一致的恢复码，保留物品并准备首次上传', async () => {
+    const item = await itemRepository.create(baseInput)
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ protocolVersion: 3, keyId: 'created' }))
+    const result = await createSyncSpace()
+    expect(result.ok && result.code === await currentPairingCode()).toBe(true)
+    expect(await syncRepository.isActive()).toBe(true)
+    expect(await db.items.get(item.id)).toEqual(item)
+    expect((await db.syncQueue.toArray()).some(entry => entry.entityId === item.id)).toBe(true)
+  })
+
+  it('登记后本机入队失败则整体回滚，仍可保存服务端已确认的恢复码', async () => {
+    await itemRepository.create(baseInput)
+    await syncRepository.enqueueDelete('tag', 'pending-tag')
+    const queue = await db.syncQueue.toArray()
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ protocolVersion: 3, keyId: 'created' }))
+    vi.spyOn(db.syncQueue, 'bulkAdd').mockRejectedValueOnce(new Error('simulated write failure'))
+    const result = await createSyncSpace()
+    expect(!result.ok && result.kind === 'local-save' && parsePairingCode(result.code)?.keyId === 'created').toBe(true)
+    expect(await syncRepository.getState()).toBeNull()
+    expect(await db.syncQueue.toArray()).toEqual(queue)
   })
 })
 
