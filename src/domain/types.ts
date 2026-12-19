@@ -28,6 +28,7 @@ export type PurchasePlatform =
   | 'jd'
   | 'taobao'
   | 'pinduoduo'
+  | 'xianyu'
   | 'zhuanzhuan'
   | 'aihuishou'
   | 'other'

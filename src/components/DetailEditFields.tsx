@@ -1,10 +1,11 @@
-import { Fragment, useId, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useId, useRef, useState } from 'react'
 import { getIconPath } from '../data/icons'
 import type { Category, Tag } from '../domain/types'
 import { categoryPath } from '../domain/categoryTree'
-import { isPurchasePlatform, platformLabel, PURCHASE_PLATFORMS } from '../domain/purchase'
+import { platformLabel } from '../domain/purchase'
 import { tagRepository } from '../db/repositories/tagRepository'
 import type { DetailDraft } from '../features/ui/detailDraft'
+import PurchasePlatformPicker, { PlatformSymbol } from './PurchasePlatformPicker'
 import CategoryPicker from './CategoryPicker'
 import QuantityPriceFields from './QuantityPriceFields'
 import StorageLocationField from './StorageLocationField'
@@ -14,29 +15,13 @@ import WishRating from './WishRating'
 
 export const editInput = 'field-control min-h-11 w-full min-w-0 rounded-control bg-surface-sunken px-3 text-body text-ink-primary'
 
-function PurchaseSelect({ label, value, description, onChange, children }: {
-  label: string
-  value: string
-  description: string
-  onChange: (value: string) => void
-  children: ReactNode
-}) {
-  return <label className="detail-select-row">
-    <span className="text-secondary text-ink-secondary" aria-hidden="true">{label}</span>
-    <span className="detail-select-value text-body text-ink-primary" aria-hidden="true">{description}</span>
-    <span className="detail-select-chevron" aria-hidden="true" />
-    <select aria-label={`选择${label}`} value={value} onChange={event => onChange(event.target.value)}>
-      {children}
-    </select>
-  </label>
-}
-
 export function DetailPurchaseFields({ draft, patch, categories, maxPurchaseDate, disposed }: {
   disposed: boolean
   draft: DetailDraft; patch: (fields: Partial<DetailDraft>) => void; categories: Category[]; maxPurchaseDate: string
 }) {
   const category = categories.find(c => c.id === draft.categoryId)
   const categoryLabel = useId()
+  const platformLabelId = useId()
   const path = categoryPath(categories, draft.categoryId) || '未分类'
   return <div className="grid grid-cols-2 gap-3">
     <div className="col-span-2 min-w-0"><StorageLocationField label={disposed ? '原位置' : '存放位置'} value={draft.containerPath} onChange={containerPath => patch({ containerPath })} /></div>
@@ -59,11 +44,17 @@ export function DetailPurchaseFields({ draft, patch, categories, maxPurchaseDate
           <span className="detail-select-chevron" aria-hidden="true" />
         </button>}
       </CategoryPicker>
-      <PurchaseSelect label="购买来源" value={draft.platform ?? ''} description={draft.platform ? platformLabel(draft.platform) : '未填写'}
-        onChange={value => patch({ platform: isPurchasePlatform(value) ? value : null })}>
-        <option value="">未填写</option>
-        {PURCHASE_PLATFORMS.map(platform => <option key={platform} value={platform}>{platformLabel(platform)}</option>)}
-      </PurchaseSelect>
+      <PurchasePlatformPicker value={draft.platform} onChange={platform => patch({ platform })}>
+        {open => <button type="button" aria-label="选择购买来源" aria-haspopup="dialog" aria-describedby={platformLabelId}
+          className="detail-select-row w-full text-left focus-visible:outline-offset-[-2px]" onClick={open}>
+          <span className="flex items-center gap-1.5 text-secondary text-ink-secondary">
+            <PlatformSymbol value={draft.platform} />
+            购买来源
+          </span>
+          <span id={platformLabelId} className="detail-select-value text-body text-ink-primary">{platformLabel(draft.platform) || '未填写'}</span>
+          <span className="detail-select-chevron" aria-hidden="true" />
+        </button>}
+      </PurchasePlatformPicker>
     </div>
     <div className="col-span-2"><QuantityPriceFields quantity={draft.quantity} setQuantity={quantity => patch({ quantity })}
       currency={draft.currency} setCurrency={currency => patch({ currency })}

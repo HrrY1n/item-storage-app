@@ -86,7 +86,15 @@ WHERE (sync_records.deleted_at IS NULL
 `.trim()
 }
 
-export const UPSERT_SQL = upsertSql('excluded.payload')
+// 旧版只看得见「其他」。在实际写入时保留被投影的细分来源，
+// 避免另一台旧设备只改名称就覆盖来源。新版主动改成「其他」会传显式 null。
+export const UPSERT_SQL = upsertSql(`CASE
+  WHEN excluded.entity = 'item'
+    AND excluded.payload ->> '$.purchasePlatform' = 'other'
+    AND json_type(excluded.payload, '$.purchasePlatformDetail') IS NULL
+    AND sync_records.payload ->> '$.purchasePlatformDetail' = 'xianyu'
+  THEN json_set(excluded.payload, '$.purchasePlatformDetail', 'xianyu')
+  ELSE excluded.payload END`)
 
 // Read the row inside the same UPSERT that assigns its revision. A v3 edit
 // can commit between the preload and this statement. JSON text round-trips
@@ -104,7 +112,8 @@ export const COMPAT_ITEM_UPSERT_SQL = upsertSql(`(
     UNION ALL
     SELECT key AS field, sync_records.payload -> fullkey AS encoded
     FROM json_each(sync_records.payload)
-    WHERE (key NOT IN (${legacyFieldsSql}) AND json_type(excluded.payload, fullkey) IS NULL)
+    WHERE (key NOT IN (${legacyFieldsSql}) AND json_type(excluded.payload, fullkey) IS NULL
+           AND (key <> 'purchasePlatformDetail' OR excluded.payload ->> '$.purchasePlatform' = 'other'))
        OR (key = 'disposalMethod' AND ${projectedRetirement})
   )
 )`, `AND (sync_records.payload ->> '$.recordKind' IS NULL

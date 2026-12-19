@@ -28,17 +28,27 @@ interface Props {
   categories: Category[]
   value: string | null
   onChange: (id: string) => void
+  /** 识别结果仅能选择可唯一匹配的末级分类，父级仍用于导航。 */
+  allowed?: Category[]
+  onClear?: () => void
   children: (open: () => void) => ReactNode
 }
 
 /** 新增与编辑共用。每次打开都从外层草稿重新定位，取消或下滑不提交临时选择。 */
-export default function CategoryPicker({ categories, value, onChange, children }: Props) {
+export default function CategoryPicker({ categories, value, onChange, allowed, onClear, children }: Props) {
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState<string | null>(null)
-  const groups = useMemo(() => categoryGroups(categories), [categories])
+  const available = useMemo(() => allowed && new Set(allowed.map(c => c.id)), [allowed])
+  const groups = useMemo(() => {
+    const all = categoryGroups(categories)
+    if (!available) return all
+    return all.map(group => ({ ...group, options: group.options.filter(option => available.has(option.id)) }))
+      .filter(group => available.has(group.root.id) || group.options.length > 0)
+  }, [categories, available])
   const findGroup = (id: string | null) => groups.find(g => g.root.id === id || g.options.some(c => c.id === id))
   const selection = findGroup(pending)
   const current = selection ?? groups[0]
+  const canApply = !!selection && !!pending && (!available || available.has(pending))
   const scroller = useRef<HTMLDivElement>(null)
   const cancel = () => setOpen(false)
 
@@ -58,9 +68,9 @@ export default function CategoryPicker({ categories, value, onChange, children }
     <ModalSheet open={open} onClose={cancel} label="分类" variant="picker">
       <header className="flex min-h-14 items-center justify-between border-b border-line px-4">
         <h2 tabIndex={-1} data-modal-autofocus className="text-section text-ink-primary outline-none">分类</h2>
-        <button type="button" disabled={!selection}
+        <button type="button" disabled={!canApply}
           onClick={() => {
-            if (!selection || !pending) return
+            if (!canApply || !pending) return
             onChange(pending)
             setOpen(false)
           }}
@@ -82,11 +92,13 @@ export default function CategoryPicker({ categories, value, onChange, children }
         </div>
         {current && current.options.length > 0 && <div className="mt-5 grid grid-cols-2 gap-2" role="group" aria-label="子分类">
           <p className="col-span-2 mb-1 px-1 text-label text-ink-tertiary">子分类</p>
-          {[{ id: current.root.id, label: '直接归入大类' }, ...current.options].map(option =>
+          {(available ? current.options : [{ id: current.root.id, label: '直接归入大类' }, ...current.options]).map(option =>
             <button key={option.id} type="button" aria-pressed={pending === option.id}
               className="choice-chip choice-tick min-h-11 rounded-control py-2 text-secondary"
               onClick={() => setPending(option.id)}>{option.label}</button>)}
         </div>}
+        {onClear && value && <button type="button" onClick={() => { onClear(); setOpen(false) }}
+          className="mt-3 min-h-11 w-full text-secondary text-accent">清除分类建议</button>}
         {!current && <p className="text-center text-secondary text-ink-secondary">暂无分类，请先在设置中添加分类。</p>}
       </div>
     </ModalSheet>

@@ -26,7 +26,7 @@ import {
 } from './types'
 import { CURRENT_SCHEMA_VERSION } from './types'
 import { isDisposalMethod, isItemStatus, sanitizeLifecycle } from './lifecycle'
-import { isPurchasePlatform } from './purchase'
+import { decodePurchasePlatform } from './purchase'
 import { hasCategoryCycle } from './categoryTree'
 
 /**
@@ -200,18 +200,14 @@ function validateItem(raw: unknown, i: number, schemaVersion: number): Validatio
     if (!(raw.additionalCostCents === null || isNumber(raw.additionalCostCents))) {
       return { ok: false, error: `items[${i}].additionalCostCents 无效` }
     }
-    if (
-      !(
-        raw.purchasePlatform === null ||
-        isPurchasePlatform(raw.purchasePlatform)
-      )
-    ) {
+    const platform = decodePurchasePlatform(raw.purchasePlatform, raw.purchasePlatformDetail)
+    if (platform === undefined) {
       return { ok: false, error: `items[${i}].purchasePlatform 无效` }
     }
     purchaseDate = raw.purchaseDate as string | null
     purchasePriceCents = raw.purchasePriceCents as number | null
     additionalCostCents = raw.additionalCostCents as number | null
-    purchasePlatform = raw.purchasePlatform as PurchasePlatform | null
+    purchasePlatform = platform
   }
 
   // v3 生命周期与保修字段：v1 / v2 旧备份一律迁移为「持有中 + 全 null」。

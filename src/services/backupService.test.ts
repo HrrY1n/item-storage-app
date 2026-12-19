@@ -76,6 +76,20 @@ async function zipBytes(zip: JSZip): Promise<Uint8Array> {
 }
 
 describe('buildBackupArchive：导出结构', () => {
+  it('细分来源可往返，ZIP 中旧版看到的仍是已知来源', async () => {
+    const snapshot = makeSnapshot()
+    snapshot.items[0].purchasePlatform = 'xianyu'
+    const { zip } = await buildBackupArchive(snapshot)
+    const raw = JSON.parse(await zip.file('data.json')!.async('string'))
+    expect(raw.items[0]).toMatchObject({ purchasePlatform: 'other', purchasePlatformDetail: 'xianyu' })
+    const read = await readAndValidateBackup(await zipBytes(zip))
+    expect(read.ok && read.payload.items[0].purchasePlatform).toBe('xianyu')
+    expect(snapshot.items[0].purchasePlatform).toBe('xianyu')
+    raw.items[0].purchasePlatform = 'jd'
+    zip.file('data.json', JSON.stringify(raw))
+    expect((await readAndValidateBackup(await zipBytes(zip))).ok).toBe(false)
+  })
+
   it('ZIP 内包含 manifest.json、data.json 与 assets/ 目录', async () => {
     const { zip } = await buildBackupArchive(makeSnapshot())
     expect(zip.file('manifest.json')).not.toBeNull()

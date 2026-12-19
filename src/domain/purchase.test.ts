@@ -196,6 +196,7 @@ describe('格式化与平台映射', () => {
     expect(platformLabel('pinduoduo')).toBe('拼多多')
     expect(platformLabel('zhuanzhuan')).toBe('转转')
     expect(platformLabel('aihuishou')).toBe('爱回收')
+    expect(platformLabel('xianyu')).toBe('咸鱼')
     expect(platformLabel('other')).toBe('其他')
     expect(platformLabel(null)).toBe('')
   })

@@ -212,10 +212,10 @@ try {
   await page.click('dialog button[aria-label="关闭 AI 识别"]')
   await page.until(`!document.querySelector('dialog[aria-label="AI 辅助录入"]')`)
   await page.click('header button', '保存')
-  await page.until(`location.pathname.startsWith('/items/') && !location.pathname.endsWith('/new')`)
+  await page.until(`location.pathname==='/items' && document.querySelector('main')?.innerText.includes('手工填写的名称')`)
   await page.check('Only explicit Save persists the reviewed values', `(async()=>{
     const {db}=await import('/src/db/db.ts');const items=await db.items.toArray();
-    return items.length===1&&items[0].name==='手工填写的名称'&&items[0].note==='手工保留的备注'&&items[0].purchasePriceCents===19990&&items[0].purchaseDate==='2026-01-15';
+    return items.length===1&&items[0].name==='手工填写的名称'&&items[0].note==='手工保留的备注'&&items[0].purchasePlatform==='jd'&&items[0].purchasePriceCents===19990&&items[0].purchaseDate==='2026-01-15';
   })()`)
   const businessBefore = await page.ev(`(async()=>{const {db}=await import('/src/db/db.ts');return JSON.stringify({items:await db.items.toArray(),outbox:await db.syncQueue.toArray()})})()`)
   replyMode = 'success'
@@ -236,7 +236,26 @@ try {
   await page.click('[data-ai-actions] button', '重新识别')
   await page.until(`document.querySelector('section[aria-label="识别结果"]')?.textContent.includes('没有匹配的分类')`)
   await page.check('A category-only result offers an enabled category picker and clear next step', `!document.querySelector('#ai-categoryName').disabled && document.querySelector('[data-ai-actions]').textContent.includes('请勾选或补充')`)
-  await page.ev(`(()=>{const select=document.querySelector('#ai-categoryName');select.value=select.options[1].value;select.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+  const categorySheet = 'dialog[open][aria-label="分类"]'
+  const sourceSheet = 'dialog[open][aria-label="购买来源"]'
+  await page.click('#ai-categoryName')
+  await page.until(`!!document.querySelector('${categorySheet} .category-options img')`)
+  await sleep(400)
+  await page.click(categorySheet + ' .category-options button', '数码与电子')
+  await page.click(categorySheet + ' [aria-label="子分类"] button', '音频设备')
+  await page.click(categorySheet + ' header button', '完成')
+  await page.until(`!document.querySelector('${categorySheet}')`)
+  await page.click('#ai-purchasePlatform')
+  await page.until(`!!document.querySelector('${sourceSheet} .purchase-options')`)
+  await sleep(400)
+  await page.click(sourceSheet + ' .purchase-options button', '咸鱼')
+  await page.click(sourceSheet + ' header button', '完成')
+  await page.until(`!document.querySelector('${sourceSheet}')`)
+  await page.check('Nested category and source selections stay in the recognition review until applied', `
+    document.querySelector('#ai-categoryName').textContent.includes('音频设备') &&
+    document.querySelector('#ai-purchasePlatform').textContent.includes('咸鱼') &&
+    document.querySelector('[data-ai-field="purchasePlatform"] input').checked &&
+    !document.querySelector('button[aria-label="选择购买来源"]').textContent.includes('咸鱼')`)
   await page.check('Choosing an existing category enables Apply', `document.querySelector('[data-ai-field="categoryName"] input').checked && ![...document.querySelectorAll('[data-ai-actions] button')].find(b=>b.textContent==='填入表单').disabled`)
   await page.click('#ai-name'); await page.send('Input.insertText', { text: '核对后的名称' })
   await page.check('Inline corrections are selected without saving business data', `document.querySelector('#ai-name').value==='核对后的名称' && document.querySelector('[data-ai-field="name"] input').checked`)
@@ -255,7 +274,7 @@ try {
   await page.shot('04-correct-category')
   await page.click('[data-ai-actions] button', '填入表单')
   await page.until(`!document.querySelector('dialog[aria-label="AI 辅助录入"]')`)
-  await page.check('Corrected values are applied only to the current draft', `document.querySelector('input[aria-label="物品名称"]').value==='核对后的名称'`)
+  await page.check('Corrected values are applied only to the current draft', `document.querySelector('input[aria-label="物品名称"]').value==='核对后的名称' && document.querySelector('button[aria-label="选择购买来源"]').textContent.includes('咸鱼')`)
   await page.click('[data-ai-entry]'); await sleep(400); await page.file()
   const requestsBeforeReplacement = requests.length
   await page.ev(`(()=>{const files=new DataTransfer();files.items.add(new File([new Uint8Array(15*1024*1024+1)],'too-large.jpg',{type:'image/jpeg'}));const input=document.querySelector('[data-ai-file="album"]');input.files=files.files;input.dispatchEvent(new Event('change',{bubbles:true}))})()`)

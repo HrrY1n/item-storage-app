@@ -121,6 +121,39 @@ describe('Worker ↔ client v3 protocol contract', () => {
     expect(response).toEqual({ status: 426, payload: { error: 'protocol-version-required' } })
   })
 
+  it('preserves projected sources on legacy edits and honours explicit changes', async () => {
+    const { db } = createSqliteD1()
+    await call(db, '/api/sync/bootstrap', 'POST', { secret: SECRET }, undefined)
+    const push = (payload: Record<string, unknown>, protocolVersion = 3, preserveMissingInventory = false) =>
+      call(db, '/api/sync/push', 'POST', { protocolVersion, preserveMissingInventory, deviceId: 'fixture',
+        changes: [{ queueId: 'queue', entity: 'item', entityId: 'item', clientUpdatedAt: 't', baseRevision: 0,
+          deletedAt: null, payload: { name: '键盘', ...payload } }],
+      }, SECRET)
+    const read = async (protocolVersion = 3) => {
+      const page = await call(db, '/api/sync/pull?protocolVersion=' + protocolVersion, 'GET', undefined, SECRET)
+      return (page.payload as { changes: { payload: unknown }[] }).changes[0].payload
+    }
+    const detailed = { purchasePlatform: 'other', purchasePlatformDetail: 'xianyu' }
+    for (const bad of [{ purchasePlatform: 'xianyu' }, { ...detailed, purchasePlatform: 'jd' },
+      { purchasePlatform: 'other', purchasePlatformDetail: 'not-a-source' }]) {
+      expect((await push(bad)).status).toBe(400)
+    }
+    for (const [version, preserve] of [[2, false], [3, false], [3, true]] as const) {
+      expect((await push(detailed)).payload).toMatchObject({ accepted: 1 })
+      expect(await read(2)).toEqual({ name: '键盘', purchasePlatform: 'other' })
+      await push({ name: '改名', purchasePlatform: 'other' }, version, preserve)
+      expect(await read()).toEqual({ name: '改名', ...detailed })
+      await push({ purchasePlatform: 'taobao' }, version, preserve)
+      expect(await read()).toEqual({ name: '键盘', purchasePlatform: 'taobao' })
+      await push(detailed)
+      await push({ purchasePlatform: null }, version, preserve)
+      expect(await read()).toEqual({ name: '键盘', purchasePlatform: null })
+    }
+    await push(detailed)
+    await push({ purchasePlatform: 'other', purchasePlatformDetail: null })
+    expect(await read()).toEqual({ name: '键盘', purchasePlatform: 'other', purchasePlatformDetail: null })
+  })
+
   it('negotiates v2 pairing, protects extended fields across edits, and paginates v3-only records', async () => {
     const { db } = createSqliteD1()
     expect((await call(db, '/api/sync/bootstrap', 'POST', { secret: SECRET })).payload).toMatchObject({ protocolVersion: 2 })

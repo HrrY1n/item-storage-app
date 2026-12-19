@@ -8,7 +8,6 @@ import { presetIconOfAssetId } from '../data/icons'
 import type { Asset, ItemStatus, PurchasePlatform } from '../domain/types'
 import { ITEM_STATUS_LABELS } from '../domain/lifecycle'
 import {
-  PURCHASE_PLATFORMS,
   calculateDailyCostCents,
   calculateOwnershipDays,
   calculateTotalCostCents,
@@ -27,6 +26,7 @@ import { itemRepository } from '../db/repositories/itemRepository'
 import { tagRepository } from '../db/repositories/tagRepository'
 import PageHeader from '../components/PageHeader'
 import ModalSheet from '../components/ModalSheet'
+import PurchasePlatformPicker from '../components/PurchasePlatformPicker'
 import CategoryPicker from '../components/CategoryPicker'
 import TagChip from '../components/TagChip'
 import WishRating from '../components/WishRating'
@@ -97,11 +97,12 @@ const fieldSymbols = {
 }
 
 function FieldTile({label, value, symbol, onClick}: {label: string; value: string; symbol: keyof typeof fieldSymbols; onClick: () => void}) {
-  return <button type="button" aria-label={'选择' + label} onClick={onClick} className="form-field-button last:odd:col-span-2">
+  const description = useId()
+  return <button type="button" aria-label={'选择' + label} aria-describedby={description} aria-haspopup="dialog" onClick={onClick} className="form-field-button last:odd:col-span-2">
     <svg width="20" height="20" className="shrink-0 text-ink-secondary" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{fieldSymbols[symbol]}</svg>
     <span className="min-w-0 flex-1">
       <span className="block text-caption text-ink-tertiary">{label}</span>
-      <span className="block truncate text-item text-ink-primary">{value}</span>
+      <span id={description} className="block truncate text-item text-ink-primary">{value}</span>
     </span>
     <svg aria-hidden="true" width="12" height="12" className="shrink-0 text-ink-faint" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="m6 3 5 5-5 5"/></svg>
   </button>
@@ -149,8 +150,6 @@ export default function ItemFormPage() {
   const quantity = Number(quantityText)
   const [wishRating, setWishRating] = useState(0)
   const [tagEntryOpen, setTagEntryOpen] = useState(false)
-  const [sourceOpen, setSourceOpen] = useState(false)
-  const [pendingPlatform, setPendingPlatform] = useState<PurchasePlatform | null>(null)
   const [name, setName] = useState(() => recognized?.name ??
     (itemPanelBackground(location)?.pathname === '/search' && typeof location.state?.initialName === 'string' ? location.state.initialName : ''))
   const [tagIds, setTagIds] = useState<string[]>([])
@@ -413,10 +412,9 @@ export default function ItemFormPage() {
             {open => <FieldTile label="分类" value={categoryLabel} symbol="category" onClick={open}/>}
           </CategoryPicker>
           <FieldTile label="状态" value={chosenStatusLabel} symbol={status === 'wishlist' ? 'wishlist' : 'owned'} onClick={() => setStatusOpen(true)}/>
-          {status !== 'wishlist' && <FieldTile label="购买来源" value={purchasePlatform ? platformLabel(purchasePlatform) : '请选择'} symbol="platform" onClick={() => {
-            setPendingPlatform(purchasePlatform)
-            setSourceOpen(true)
-          }}/>}
+          {status !== 'wishlist' && <PurchasePlatformPicker value={purchasePlatform} onChange={setPurchasePlatform}>
+            {open => <FieldTile label="购买来源" value={purchasePlatform ? platformLabel(purchasePlatform) : '请选择'} symbol="platform" onClick={open}/>}
+          </PurchasePlatformPicker>}
         </div>
         {status === 'wishlist' && (priceText || purchaseDate || additionalCostText || purchasePlatform || usageCount !== null) &&
           <p role="status" className="text-caption text-ink-secondary">心愿不保存已填的购买和使用信息。切回「持有」可继续填写。</p>}
@@ -590,20 +588,6 @@ export default function ItemFormPage() {
         <div className="p-5"><h2 tabIndex={-1} data-modal-autofocus className="mb-4 text-section outline-none">物品状态</h2>
           <div className="grid grid-cols-2 gap-2">{(['owned','wishlist'] as const).map(value => <ChipButton key={value} label={ITEM_STATUS_LABELS[value]} selected={status === value}
             onClick={() => {setStatus(value); setStatusOpen(false)}} />)}</div>
-        </div>
-      </ModalSheet>
-
-      <ModalSheet open={sourceOpen} onClose={() => setSourceOpen(false)} label="购买来源" variant="picker" size="compact">
-        <header className="flex min-h-14 items-center justify-between border-b border-line px-4">
-          <h2 tabIndex={-1} data-modal-autofocus className="text-section text-ink-primary outline-none">购买来源</h2>
-          <button type="button" onClick={() => {setPurchasePlatform(pendingPlatform); setSourceOpen(false)}} className="min-h-11 rounded-pill px-4 text-secondary text-accent">完成</button>
-          <button type="button" onClick={() => setSourceOpen(false)} className="order-first min-h-11 px-4 text-secondary text-ink-secondary">取消</button>
-        </header>
-        <div className="min-h-0 overflow-y-auto p-4 pb-[calc(24px+env(safe-area-inset-bottom))]">
-          <div className="purchase-options">
-            {([null, ...PURCHASE_PLATFORMS] as const).map(platform => <button key={platform ?? 'none'} type="button" aria-pressed={pendingPlatform === platform}
-              onClick={() => setPendingPlatform(platform)} className="choice-chip choice-tick min-h-12 rounded-control py-2 text-secondary">{platform ? platformLabel(platform) : '未填写'}</button>)}
-          </div>
         </div>
       </ModalSheet>
 

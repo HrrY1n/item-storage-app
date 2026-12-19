@@ -284,7 +284,7 @@ describe('v2 购买字段校验', () => {
 
   it('v2 购买平台枚举非法被拒绝', () => {
     const d = validData()
-    d.items[0].purchasePlatform = 'xianyu' as unknown as 'jd'
+    d.items[0].purchasePlatform = 'unknown-platform' as unknown as 'jd'
     expect(validateCurrent(d).ok).toBe(false)
   })
 

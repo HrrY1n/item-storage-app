@@ -18,6 +18,7 @@ import {
   type BackupPayload,
   type BackupSummary,
 } from '../domain/backup'
+import { encodePurchasePlatform } from '../domain/purchase'
 import { APP_NAME, APP_VERSION } from '../appInfo'
 
 /**
@@ -157,7 +158,8 @@ export async function buildBackupArchive(
   const { metas, files } = await splitAssets(snap)
 
   const data: BackupData = {
-    items: snap.items,
+    items: snap.items.map(item => item.purchasePlatform === 'xianyu'
+      ? { ...item, ...encodePurchasePlatform(item.purchasePlatform) } : item),
     categories: snap.categories,
     tags: snap.tags,
     itemTags: snap.itemTags,

@@ -41,6 +41,18 @@ describe('Item 载荷', () => {
     expect(back).toEqual(item)
   })
 
+  it('旧版可读取细分来源，新版能区分咸鱼、其他和未填写', () => {
+    for (const purchasePlatform of ['xianyu', 'other', null, 'jd'] as const) {
+      const item = makeItem({ purchasePlatform })
+      const payload = encodeItemPayload(item, [])
+      expect(payload.purchasePlatform).toBe(purchasePlatform === 'xianyu' ? 'other' : purchasePlatform)
+      expect(decodeItemPayload(item.id, payload)).toEqual(item)
+    }
+    expect(decodeItemPayload('old', { name: '键盘', purchasePlatform: 'other' })?.purchasePlatform).toBe('other')
+    expect(decodeItemPayload('bad', { name: '键盘', purchasePlatform: 'jd', purchasePlatformDetail: 'xianyu' })).toBeNull()
+    expect(decodeItemPayload('bad', { name: '键盘', purchasePlatform: 'other', purchasePlatformDetail: 'invalid' })).toBeNull()
+  })
+
   it('保留内聚的 tagIds', () => {
     const payload = encodeItemPayload(makeItem(), ['t1', 't2'])
     expect(payload.tagIds).toEqual(['t1', 't2'])

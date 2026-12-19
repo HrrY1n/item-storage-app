@@ -1,4 +1,5 @@
 import { readItemInventory } from './itemInventory'
+import { decodePurchasePlatform } from './purchase'
 import { isDisposalMethod } from './lifecycle'
 
 /** Wire contract shared by the browser client and the Worker. */
@@ -29,7 +30,10 @@ export function legacyItemPayload(payload: Record<string, unknown>): Record<stri
 /** Old D1 records may omit optional fields. Both peers reject an explicitly invalid value. */
 export function validInventoryPayload(payload: unknown, version: SyncProtocolVersion = CURRENT_SYNC_PROTOCOL_VERSION): boolean {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false
-  const method = (payload as Record<string, unknown>).disposalMethod
+  const { purchasePlatform, purchasePlatformDetail, disposalMethod: method } = payload as Record<string, unknown>
+  // 未升级的 v3 对未知枚举会拒绝整页。只允许兼容编码进入同步流。
+  if (purchasePlatform === 'xianyu' || decodePurchasePlatform(purchasePlatform ?? null, purchasePlatformDetail) === undefined) return false
+  if (version === LEGACY_SYNC_PROTOCOL_VERSION && purchasePlatformDetail !== undefined) return false
   if (version === LEGACY_SYNC_PROTOCOL_VERSION && method === 'retired') return false
   if (method != null && method !== 'retired' && !isDisposalMethod(method)) return false
   return version === LEGACY_SYNC_PROTOCOL_VERSION || readItemInventory(payload) !== null

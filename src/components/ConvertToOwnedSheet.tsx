@@ -2,9 +2,10 @@ import { CURRENCY_SYMBOLS } from '../domain/currency'
 import { useState } from 'react'
 import ModalLayer from './ModalLayer'
 import type { Item, PurchasePlatform } from '../domain/types'
-import { PURCHASE_PLATFORMS, calculateTotalCostCents, formatCents, parsePriceInput, platformLabel, todayString, validatePriceInput } from '../domain/purchase'
+import { calculateTotalCostCents, formatCents, parsePriceInput, todayString, validatePriceInput } from '../domain/purchase'
 import { conversionDraft } from '../features/ui/detailDraft'
 import { useUpdateGuard } from '../features/pwa/PwaUpdateContext'
+import { PurchaseOptions } from './PurchasePlatformPicker'
 import DateField from './DateField'
 import WarrantyInput from './WarrantyInput'
 import { validateWarranty, warrantyDate } from '../domain/warranty'
@@ -116,20 +117,8 @@ export default function ConvertToOwnedSheet({
         {total !== null && <p aria-live="polite" className="num mt-3 break-words text-secondary text-accent">总投入 {formatCents(total, item.currency)}</p>}
 
         <div className="mt-4">
-          <p className="mb-2 text-label text-ink-tertiary">购买平台</p>
-          <div className="flex flex-wrap gap-1.5">
-            {PURCHASE_PLATFORMS.map((p) => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => patch({ platform: platform === p ? null : p })}
-                aria-pressed={platform === p}
-                className="choice-chip choice-tick min-h-11 rounded-control text-secondary"
-              >
-                {platformLabel(p)}
-              </button>
-            ))}
-          </div>
+          <p className="mb-2 text-label text-ink-tertiary">购买来源</p>
+          <PurchaseOptions value={platform} onChange={platform => patch({ platform })} toggle />
         </div>
 
         <div className="mt-4">

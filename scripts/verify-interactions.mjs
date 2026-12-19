@@ -410,8 +410,30 @@ try {
   await page.click(categoryDialog + ' header button', '完成')
   await page.until(`!document.querySelector('${categoryDialog}')`)
   await page.check('Changing the category keeps the record and name draft in place', `document.querySelector('input[aria-label="物品名称"]').value===nameDraft && document.querySelectorAll('dialog:modal').length===1`)
-  await page.ev(`const source = document.querySelector('select[aria-label="选择购买来源"]'); source.value = 'jd'; source.dispatchEvent(new Event('change', {bubbles:true}));`)
-  await page.check('Native source control changes the draft in place', `document.querySelector('select[aria-label="选择购买来源"]').value==='jd' && document.querySelector('input[aria-label="物品名称"]').value===nameDraft`)
+  const sourceTrigger = 'button[aria-label="选择购买来源"]'
+  const sourceSheet = 'dialog[open][aria-label="购买来源"]'
+  const platforms = sourceSheet + ' .purchase-options button'
+  await page.click(sourceTrigger)
+  await page.click(platforms, '咸鱼')
+  await page.check('Source options show one marked pending choice with icons', `
+    document.querySelectorAll('${platforms}').length===8 &&
+    document.querySelectorAll('${platforms}[aria-pressed="true"]').length===1 &&
+    document.querySelector('${platforms}[aria-pressed="true"]').textContent==='咸鱼' &&
+    [...document.querySelectorAll('${platforms}')].every(b=>b.querySelector('svg') && b.clientHeight>=44)`)
+  await sleep(240)
+  await page.shot('09c-edit-source')
+  await page.escape()
+  await page.until(`!document.querySelector('${sourceSheet}')`)
+  await page.check('Source escape restores the trigger and preserves the entire edit draft', `
+    document.activeElement.matches('${sourceTrigger}') && document.querySelector('${sourceTrigger}').textContent.includes('未填写') &&
+    document.querySelector('input[aria-label="物品名称"]').value===nameDraft &&
+    document.querySelector('input[aria-label="购买单价"]').value==='183.45' &&
+    document.querySelector('${pickCategory} .detail-select-value').textContent===${JSON.stringify(longPath)}`)
+  await page.click(sourceTrigger)
+  await page.click(platforms, '京东')
+  await page.click(sourceSheet + ' header button', '完成')
+  await page.until(`!document.querySelector('${sourceSheet}')`)
+  await page.check('Source changes the draft in place', `document.querySelector('${sourceTrigger}').textContent.includes('京东') && document.querySelector('input[aria-label="物品名称"]').value===nameDraft`)
   await page.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 844, deviceScaleFactor: 1, mobile: true })
   await checkMetrics(page, 'dialog .detail-metrics', 'The 320px edit header keeps full amounts and labels', ['¥183.45'])
   await page.ev(`document.querySelector('${pickCategory}').closest('section').scrollIntoView({block:'center',behavior:'instant'})`)

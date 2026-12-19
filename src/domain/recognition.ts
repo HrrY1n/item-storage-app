@@ -8,7 +8,7 @@ export const RECOGNITION_BODY_BYTES = RECOGNITION_MAX_IMAGES * 560 * 1024
 export const RECOGNITION_FIELDS = ['name', 'categoryName', 'note', 'priceText', 'purchaseDate', 'purchasePlatform'] as const
 export type RecognitionField = typeof RECOGNITION_FIELDS[number]
 export const RECOGNITION_LABELS: Record<RecognitionField, string> = {
-  name: '名称', categoryName: '分类', note: '备注', priceText: '购买价格', purchaseDate: '购买日期', purchasePlatform: '购买平台',
+  name: '名称', categoryName: '分类', note: '备注', priceText: '购买价格', purchaseDate: '购买日期', purchasePlatform: '购买来源',
 }
 export interface RecognitionCandidate {
   name: string | null

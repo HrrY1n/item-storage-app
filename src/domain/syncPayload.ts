@@ -1,7 +1,8 @@
 import { readItemInventory, type ItemInventory } from './itemInventory'
 import { isAssetKind, type Asset, type Category, type Item, type ItemTag, type Tag } from './types'
 import { isDisposalMethod, isItemStatus } from './lifecycle'
-import { isPurchasePlatform } from './purchase'
+import { decodePurchasePlatform } from './purchase'
+import { encodePurchasePlatform } from './syncProtocol'
 
 /**
  * 同步载荷的编解码（纯函数，无 IO，全部有测试）。
@@ -39,6 +40,7 @@ export interface ItemPayload extends ItemInventory {
   purchasePriceCents: number | null
   additionalCostCents: number | null
   purchasePlatform: string | null
+  purchasePlatformDetail?: 'xianyu' | null
   warrantyExpiresAt: string | null
   disposedAt: string | null
   disposalMethod: string | null
@@ -110,7 +112,7 @@ export function encodeItemPayload(item: Item, tagIds: string[]): ItemPayload {
     purchaseDate: item.purchaseDate,
     purchasePriceCents: item.purchasePriceCents,
     additionalCostCents: item.additionalCostCents,
-    purchasePlatform: item.purchasePlatform,
+    ...encodePurchasePlatform(item.purchasePlatform),
     warrantyExpiresAt: item.warrantyExpiresAt,
     disposedAt: item.disposedAt,
     disposalMethod: item.disposalMethod,
@@ -178,11 +180,8 @@ export function decodeItemPayload(id: string, raw: unknown): Item | null {
   const status = p.status === undefined ? 'owned' : isItemStatus(p.status) ? p.status : null
   if (sourceType === null || status === null) return null
 
-  let purchasePlatform: Item['purchasePlatform'] = null
-  if (p.purchasePlatform !== undefined && p.purchasePlatform !== null) {
-    if (!isPurchasePlatform(p.purchasePlatform)) return null
-    purchasePlatform = p.purchasePlatform
-  }
+  const purchasePlatform = decodePurchasePlatform(p.purchasePlatform ?? null, p.purchasePlatformDetail)
+  if (purchasePlatform === undefined) return null
 
   let disposalMethod: Item['disposalMethod'] = null
   if (p.disposalMethod !== undefined && p.disposalMethod !== null) {

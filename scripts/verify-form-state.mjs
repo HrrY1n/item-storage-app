@@ -252,6 +252,87 @@ const holdRestore = page => page.ev(`(async () => {
 
 try {
   await verifyOrganizing({ test, field, pause })
+  await test('purchase source stays a draft across nested dismissals and saves on the original item', async page => {
+    const resize = (width, height) => page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor:1, mobile:true })
+    const picker = 'dialog[open][aria-label="购买来源"]'
+    const trigger = 'button[aria-label="选择购买来源"]'
+    const options = picker + ' .purchase-options button'
+    const open = async () => {
+      await page.wait(`!!document.querySelector('${trigger}')`, 'purchase source trigger')
+      await page.ev(`document.querySelector('${trigger}').scrollIntoView({block:'center',behavior:'instant'})`)
+      await page.click('', trigger)
+      await page.wait(`!!document.querySelector('${options}')`, 'source options')
+      await pause(420)
+      return page.ev(`[...document.querySelectorAll('${options}')].map(b => [b.textContent, b.querySelector('svg').innerHTML])`)
+    }
+    const finish = async action => {
+      await page.click(action, picker + ' header button')
+      await page.wait(`!document.querySelector('${picker}')`, 'source sheet closed')
+    }
+    const selected = () => page.ev(`document.querySelector('${options}[aria-pressed=true]').textContent`)
+    await page.send('Emulation.setEmulatedMedia', {features:[{name:'prefers-color-scheme',value:'light'}]})
+    await resize(375,667)
+    await page.nav('/settings')
+    const id = await seed(page, 3)
+    await page.ev(`import('/src/db/db.ts').then(({db}) => db.items.update('${id}', {purchasePlatform:'aihuishou'}))`)
+    const before = await restoreState(page)
+    await page.nav('/items/new')
+    const choices = await open()
+    assert.deepEqual(choices.map(([name]) => name), ['未填写','京东','淘宝','拼多多','咸鱼','转转','爱回收','其他'])
+    assert.equal(await selected(), '未填写')
+    await page.click('咸鱼', options)
+    await pause(220)
+    await page.shot('new-platform')
+    await finish('取消')
+    await page.nav('/items/' + id + '/edit')
+    assert.deepEqual(await open(), choices)
+    assert.equal(await selected(), '爱回收')
+    await page.click('咸鱼', options)
+    await pause(220)
+    await page.shot('edit-platform')
+    await finish('取消')
+    assert.deepEqual(await restoreState(page), before)
+    for (const [w,h] of [[320,568],[667,375]]) {
+      await resize(w,h)
+      await page.send('Emulation.setEmulatedMedia', {features:[{name:'prefers-color-scheme',value:'dark'}]})
+      assert.deepEqual(await open(), choices)
+      assert.equal(await selected(), '爱回收')
+      await page.click('咸鱼', options)
+      await pause(230)
+      assert.equal(await selected(), '咸鱼')
+      assert(await page.ev(`[...document.querySelectorAll('${picker} button')].every(b=>{
+        const r=b.getBoundingClientRect()
+        return r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight && r.height>=44 &&
+          b.scrollWidth<=b.clientWidth+1 && b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+      })`), 'source buttons reachable at ' + w)
+      await page.shot('edit-platform-' + w)
+      await finish(w === 320 ? '取消' : '完成')
+    }
+    await resize(375,667)
+    await open()
+    assert.equal(await selected(), '咸鱼')
+    await page.click('未填写', options)
+    await finish('取消')
+    assert.deepEqual(await restoreState(page), before)
+    await page.click('保存', 'header button')
+    await page.wait(`!location.pathname.endsWith('/edit') && document.body.innerText.includes('咸鱼')`, 'source visible in details')
+    const saved = await item(page,id)
+    const original = before.items.find(record => record.id === id)
+    for (const key of ['id','name','quantity','containerPath','categoryId','purchaseDate','purchasePriceCents','iconAssetId']) {
+      assert.deepEqual(saved[key],original[key],key)
+    }
+    assert.equal(saved.purchasePlatform,'xianyu')
+    await page.nav('/items/' + id + '/edit')
+    await open()
+    assert.equal(await selected(), '咸鱼')
+    await page.click('未填写', options)
+    await finish('完成')
+    assert.equal((await item(page,id)).purchasePlatform,'xianyu')
+    await page.click('保存', 'header button')
+    await page.wait(`!location.pathname.endsWith('/edit')`, 'save cleared source')
+    assert.equal((await item(page,id)).purchasePlatform,null)
+    return {sameIcons:true,unchangedBeforeSave:true,narrowAndLandscape:true,reopened:true,cleared:true}
+  })
   await test('edit uses the creation picker and saves a nested category only on explicit save', async page => {
     await page.send('Emulation.setDeviceMetricsOverride', {width:320, height:568, deviceScaleFactor:1, mobile:true})
     await page.nav('/settings')

@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Category } from '../domain/types'
 import { matchRecognitionCategory, RECOGNITION_FIELDS, RECOGNITION_LABELS, RECOGNITION_MAX_IMAGES, validateRecognitionCandidate, type RecognitionCandidate, type RecognitionField, type RecognitionMode } from '../domain/recognition'
-import { platformLabel, PURCHASE_PLATFORMS, todayString } from '../domain/purchase'
+import { platformLabel, todayString } from '../domain/purchase'
 import { prepareRecognitionImage, recognizeItemImages } from '../services/recognition'
+import CategoryPicker from './CategoryPicker'
+import PurchasePlatformPicker, { PlatformSymbol } from './PurchasePlatformPicker'
+import { categoryPath } from '../domain/categoryTree'
+import { getIconPath } from '../data/icons'
 import DateField from './DateField'
 import ModalSheet from './ModalSheet'
 
@@ -40,6 +44,8 @@ export default function AiRecognitionSheet({ open, onClose, categories, current,
   const availableCategories = categories.filter(category => category.deletedAt === null
     && !categories.some(child => child.deletedAt === null && child.parentId === category.id)
     && !!matchRecognitionCategory(category.name, categories))
+  const matchedCategory = matchRecognitionCategory(candidate?.categoryName ?? null, availableCategories)
+  const pickerClass = 'mt-1 flex min-h-11 w-full min-w-0 items-center gap-2 rounded-control bg-surface-sunken px-3 py-2 text-left text-body text-ink-primary active:opacity-70'
   const fields = RECOGNITION_FIELDS.filter(field => ['name', 'categoryName', 'note'].includes(field) || (mode === 'order' && allowPurchaseInfo))
   const inputClass = 'mt-1 min-h-11 w-full min-w-0 rounded-control border border-line-strong bg-surface-sunken px-3 text-[16px] text-ink-primary'
 
@@ -239,7 +245,7 @@ export default function AiRecognitionSheet({ open, onClose, categories, current,
         {candidate.warnings.length > 0 && <p className="mt-2 rounded-control bg-surface-sunken p-3 text-caption leading-relaxed text-ink-secondary">{candidate.warnings.join(' ')}</p>}
         <div className="mt-3 divide-y divide-line rounded-card border border-line bg-surface px-3">
           {fields.map(field => {
-            const unmatched = field === 'categoryName' && candidate.categoryName && !matchRecognitionCategory(candidate.categoryName, availableCategories)
+            const unmatched = field === 'categoryName' && candidate.categoryName && !matchedCategory
             return <div key={field} data-ai-field={field} className="flex items-start gap-3 py-3 text-secondary text-ink-primary">
               <label className="flex min-h-11 min-w-11 items-center justify-center" aria-label={`填入${RECOGNITION_LABELS[field]}`}>
                 <input type="checkbox" checked={selected.includes(field)} disabled={!candidate[field] || !!unmatched} className="h-5 w-5 accent-current"
@@ -249,15 +255,22 @@ export default function AiRecognitionSheet({ open, onClose, categories, current,
                 {field === 'purchaseDate' ? <p className="mb-1 text-caption text-ink-tertiary">购买日期{current[field] ? ' · 已有内容' : ''}</p>
                   : <label htmlFor={`ai-${field}`} className="block text-caption text-ink-tertiary">{RECOGNITION_LABELS[field]}{current[field] ? ' · 已有内容' : ''}</label>}
                 {field === 'categoryName' ? <>
-                  <select id={`ai-${field}`} value={unmatched ? '' : candidate.categoryName ?? ''} className={inputClass} onChange={event => edit(field, event.target.value)}>
-                    <option value="">请选择分类</option>
-                    {availableCategories.map(category => <option key={category.id} value={category.name}>{categories.find(parent => parent.id === category.parentId)?.name} / {category.name}</option>)}
-                  </select>
+                  <CategoryPicker categories={categories} allowed={availableCategories} value={matchedCategory?.id ?? null}
+                    onChange={id => edit(field, availableCategories.find(c => c.id === id)!.name)} onClear={() => edit(field, '')}>
+                    {open => <button id="ai-categoryName" type="button" aria-haspopup="dialog" className={pickerClass} onClick={open}>
+                      <img src={getIconPath(matchedCategory?.iconKey ?? 'other')} width="24" height="24" alt="" />
+                      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{matchedCategory ? categoryPath(categories, matchedCategory.id) : '请选择分类'}</span>
+                      <span className="detail-select-chevron" aria-hidden="true" />
+                    </button>}
+                  </CategoryPicker>
                   {unmatched && <p className="mt-1 text-caption text-ink-tertiary">建议“{candidate.categoryName}”未匹配，请在上方选择现有分类。</p>}
-                </> : field === 'purchasePlatform' ? <select id={`ai-${field}`} value={candidate.purchasePlatform ?? ''} className={inputClass} onChange={event => edit(field, event.target.value)}>
-                  <option value="">未识别，可选择</option>
-                  {PURCHASE_PLATFORMS.map(platform => <option key={platform} value={platform}>{platformLabel(platform)}</option>)}
-                </select> : field === 'purchaseDate' ? <DateField label="识别购买日期" value={candidate.purchaseDate ?? ''} max={todayString()} onChange={value => edit(field, value)} />
+                </> : field === 'purchasePlatform' ? <PurchasePlatformPicker value={candidate.purchasePlatform} onChange={value => edit(field, value ?? '')}>
+                  {open => <button id="ai-purchasePlatform" type="button" aria-haspopup="dialog" className={pickerClass} onClick={open}>
+                    <PlatformSymbol value={candidate.purchasePlatform} />
+                    <span className="min-w-0 flex-1">{platformLabel(candidate.purchasePlatform) || '未识别，可选择'}</span>
+                    <span className="detail-select-chevron" aria-hidden="true" />
+                  </button>}
+                </PurchasePlatformPicker> : field === 'purchaseDate' ? <DateField label="识别购买日期" value={candidate.purchaseDate ?? ''} max={todayString()} onChange={value => edit(field, value)} />
                   : field === 'note' ? <textarea id={`ai-${field}`} value={candidate.note ?? ''} maxLength={1000} rows={2} placeholder="未识别，可补充" className={`${inputClass} py-2`} onChange={event => edit(field, event.target.value)} />
                   : <input id={`ai-${field}`} value={candidate[field] ?? ''} maxLength={field === 'name' ? 100 : 14} inputMode={field === 'priceText' ? 'decimal' : 'text'} placeholder="未识别，可补充" className={inputClass} onChange={event => edit(field, event.target.value)} />}
               </div>

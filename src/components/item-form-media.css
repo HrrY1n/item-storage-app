@@ -124,8 +124,9 @@
 }
 .form-counter.field-shell:not(:has(input:focus, input[aria-invalid="true"])) { border-color: transparent; }
 .form-counter.field-shell:has(input:focus) { background-color: var(--choice-active); }
-.purchase-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 96px), 1fr)); gap: 8px; }
-.purchase-options .choice-tick { padding-inline: 10px 21px; }
+.purchase-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.purchase-options .category-option { border-radius: 14px; }
+.purchase-options .selection-mark { top: 4px; right: 4px; }
 .wish-rating { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .wish-rating button { display: grid; place-items: center; min-height: 44px; border-radius: 12px; color: var(--color-ink-faint); }
 .wish-rating button[data-filled="true"] { color: var(--choice-danger); }

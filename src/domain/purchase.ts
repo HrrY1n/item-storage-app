@@ -182,6 +182,7 @@ export const PURCHASE_PLATFORM_LABELS: Record<PurchasePlatform, string> = {
   jd: '京东',
   taobao: '淘宝',
   pinduoduo: '拼多多',
+  xianyu: '咸鱼',
   zhuanzhuan: '转转',
   aihuishou: '爱回收',
   other: '其他',
@@ -195,4 +196,21 @@ export function isPurchasePlatform(value: unknown): value is PurchasePlatform {
 
 export function platformLabel(platform: PurchasePlatform | null): string {
   return platform ? PURCHASE_PLATFORM_LABELS[platform] : ''
+}
+
+/** 旧客户端对平台使用严格枚举。同步与 ZIP 共用这个向后兼容的表示。 */
+export function encodePurchasePlatform(value: PurchasePlatform | null) {
+  if (value === 'xianyu') return { purchasePlatform: 'other', purchasePlatformDetail: 'xianyu' } as const
+  // 显式 null 表示选择了「其他」，区别于旧客户端不认识细分来源。
+  if (value === 'other') return { purchasePlatform: 'other', purchasePlatformDetail: null } as const
+  return { purchasePlatform: value }
+}
+
+/** undefined 表示非法组合，null 表示用户未填写。 */
+export function decodePurchasePlatform(base: unknown, detail: unknown): PurchasePlatform | null | undefined {
+  if (detail !== undefined) {
+    if (base !== 'other' || (detail !== null && detail !== 'xianyu')) return undefined
+    return detail ?? 'other'
+  }
+  return base === null || isPurchasePlatform(base) ? base : undefined
 }
