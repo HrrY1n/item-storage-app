@@ -476,6 +476,78 @@ async function verifyLongAndPhoto(page) {
   return {photoHeight:point.height,viewerClosed:true,fullNameAndPath:true}
 }
 
+async function verifyOverviewSelection(page) {
+  await page.send('Emulation.setDeviceMetricsOverride',{width:375,height:667,deviceScaleFactor:1,mobile:true})
+  await page.send('Emulation.setTouchEmulationEnabled',{enabled:true})
+  await page.nav('/')
+  await page.wait('document.body.innerText.includes("还没有物品")','empty overview')
+  const laptop = await add(page,'笔记本','电脑设备','laptop',{})
+  const tablet = await add(page,'平板','手机与平板','tablet',{})
+  const camera = await add(page,'相机','摄影摄像','camera',{photo:true,currency:'USD',purchasePriceCents:9876543219})
+  const initial = await snapshot(page)
+  const hero = '.overview-asset-card '+button('选择概览展示物品')
+  const dialog = 'dialog[open][aria-label="选择概览展示物品"]'
+  const options = dialog+' [aria-label="持有中的物品"] button'
+  const saved = () => page.ev("JSON.parse(localStorage.getItem('pil.overviewItems'))")
+  const display = async names => {
+    await page.wait(`!document.querySelector('dialog[open]') &&
+      document.querySelector('#overview-selection')?.textContent===${JSON.stringify(names.join('、'))} &&
+      document.querySelectorAll('.overview-asset-card .overview-object').length===${names.length} &&
+      [...document.querySelectorAll('.overview-object')].every(img=>img.naturalWidth>0)`, 'overview images')
+    assert(await page.ev(`document.querySelectorAll('${button('选择概览展示物品')}').length===1 &&
+      !document.querySelector('section[aria-label="展示物品"]') && document.documentElement.scrollWidth<=innerWidth`))
+    await target(page,hero)
+  }
+
+  // Simulate a previous choice that differs from the two newest items.
+  await display(['相机','平板'])
+  const previous = [tablet.id,laptop.id]
+  await page.ev(`localStorage.setItem('pil.overviewItems',JSON.stringify(${JSON.stringify(previous)}))`)
+  await page.nav('/')
+  await display(['平板','笔记本'])
+  await tap(page,hero)
+  assert(await page.ev(`document.querySelector('${options}').disabled`))
+  await page.shot('overview-picker')
+  await tap(page,options+':last-child')
+  await tap(page,dialog+' header button:first-of-type')
+  await display(['平板','笔记本'])
+  assert.deepEqual(await saved(),previous)
+
+  await tap(page,hero)
+  await tap(page,options+':last-child')
+  await tap(page,dialog+' header button:last-of-type')
+  assert.deepEqual(await saved(),[tablet.id])
+  await page.nav('/')
+  await display(['平板'])
+  await tap(page,hero)
+  await tap(page,options+':first-child')
+  await tap(page,dialog+' header button:last-of-type')
+  await display(['平板','相机'])
+  assert.deepEqual(await saved(),[tablet.id,camera.id])
+  await tap(page,hero)
+  await tap(page,dialog+' footer button')
+  await display(['相机','平板'])
+  assert.equal(await saved(),null)
+  assert(await page.ev("document.querySelector('.overview-object').src.startsWith('blob:')"))
+
+  await page.send('Emulation.setDeviceMetricsOverride',{width:320,height:568,deviceScaleFactor:1,mobile:true})
+  await page.ev(`(() => {
+    const selector=document.querySelector('select[aria-label=资产统计币种]')
+    selector.value='USD'; selector.dispatchEvent(new Event('change',{bubbles:true}))
+  })()`)
+  await page.wait(`document.querySelector('.overview-totals > strong')?.innerText==='US$98,765,432.19'`, 'full USD total')
+  await display(['相机','平板'])
+  assert(await page.ev(`(() => {
+    const text=document.createRange()
+    text.selectNodeContents(document.querySelector('.overview-totals > strong'))
+    return text.getClientRects().length===1 &&
+      text.getBoundingClientRect().right <= document.querySelector('.overview-objects').getBoundingClientRect().left
+  })()`))
+  await page.shot('overview-photo-small')
+  assert.deepEqual(await snapshot(page),initial,'overview choices must not change items or the sync outbox')
+  return {previousChoice:true,cancel:true,singleAfterReload:true,orderedPair:true,automatic:true,itemsAndQueueUnchanged:true}
+}
+
 const modes = [['light',375],['dark',375],['light',320]]
 async function verifyCollection() {
   for (const [theme,width] of modes) {
@@ -537,6 +609,7 @@ async function verifyCollection() {
     })
   }
   if (checking && !process.argv.includes('--screens-only')) {
+    await test('overview-selection',verifyOverviewSelection)
     await test('routes',verifyRoutes)
     await test('long-and-photo',verifyLongAndPhoto)
   }

@@ -143,6 +143,15 @@ export default function HomePage({ covered = false }: { covered?: boolean }) {
     if (!writeDismissedWarranties(dismissed)) show('已关闭提醒，但未能记住；刷新后可能再次显示', 3500)
   }
 
+  const counts = (
+    <div className="overview-counts">
+      <Link to="/search?all=1" aria-label={`共 ${items.length} 件物品`}>
+        <span>全部物品</span><strong>{items.length}</strong><span className="sr-only">共 {items.length} 件物品</span>
+      </Link>
+      <Link to="/categories"><span>分类总数</span><strong>{categories.length}</strong></Link>
+    </div>
+  )
+
   return (
     <div className="page-content overview-page">
       <header className="overview-head">
@@ -168,33 +177,49 @@ export default function HomePage({ covered = false }: { covered?: boolean }) {
       ) : (
         <>
           <section aria-label="持有概况" className="overview-asset-card">
-            {(hasAmounts || showCurrency) && <div className="flex flex-wrap items-center gap-x-2">
-              <h2 className="text-section text-ink-primary">{totalText !== null ? '估算资产' : '物品概况'}</h2>
-              {showCurrency && <select aria-label="资产统计币种" className="field-control overview-currency" value={currency} onChange={event => setPreferredCurrency(event.target.value as Currency)}>
-                {currencies.map(code => <option key={code} value={code}>{CURRENCY_LABELS[code]} · {code}</option>)}
-              </select>}
-              {(hasAmounts || currencies.length > 1) && <button type="button" className="ml-auto grid h-11 w-11 shrink-0 place-items-center rounded-pill text-ink-secondary active:bg-surface-sunken" aria-label={hideAmounts ? '显示资产金额' : '隐藏资产金额'} aria-pressed={hideAmounts} onClick={() => setHideAmounts(!hideAmounts)}>
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>{hideAmounts && <path d="m3 3 18 18"/>}</svg>
-              </button>}
-            </div>}
-            {totalText !== null && <div className="overview-totals">
-              <div><p>总价值</p><strong className={totalText.length > 9 ? 'overview-long-value' : undefined}>{totalText}</strong></div>
-              {daily !== null && <div>
-                <div className="flex items-center gap-2">
-                  <p>日均总价</p>
-                  {weekly.length > 0 && <div className="overview-week" role="img" aria-label="按当前持有物品估算的近七日日均成本">
-                    {weekly.map((value,index) => <i key={index} style={{height: value > 0 ? (Math.max(8,100 * value / weeklyPeak) + '%') : '2px'}}/>)}
+            <div className="overview-hero" data-showcase={displayItems.length > 0}>
+              <div className="overview-summary">
+                {(hasAmounts || showCurrency) && <div className="overview-caption">
+                  <h2>{totalText !== null ? '估算资产' : '物品概况'}</h2>
+                  {(hasAmounts || currencies.length > 1) && <button type="button" className="grid h-11 w-11 shrink-0 place-items-center rounded-pill text-ink-secondary active:bg-surface-sunken" aria-label={hideAmounts ? '显示资产金额' : '隐藏资产金额'} aria-pressed={hideAmounts} onClick={() => setHideAmounts(!hideAmounts)}>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>{hideAmounts && <path d="m3 3 18 18"/>}</svg>
+                  </button>}
+                  {showCurrency && <label className="overview-currency">
+                    <span aria-hidden="true">{currency}</span>
+                    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="m4 6 4 4 4-4"/></svg>
+                    <select aria-label="资产统计币种" value={currency} onChange={event => setPreferredCurrency(event.target.value as Currency)}>
+                      {currencies.map(code => <option key={code} value={code}>{CURRENCY_LABELS[code]} · {code}</option>)}
+                    </select>
+                  </label>}
+                </div>}
+                {totalText !== null ? <div className="overview-totals">
+                  <strong className={totalText.length > 9 ? 'overview-long-value' : undefined}>{totalText}</strong>
+                  {daily !== null && <div className="overview-daily">
+                    <span className="inline-flex items-center gap-1.5">日均总价
+                      {weekly.length > 0 && <span className="overview-week" role="img" aria-label="按当前持有物品估算的近七日日均成本">
+                        {weekly.map((value,index) => <i key={index} style={{height: value > 0 ? (Math.max(8,100 * value / weeklyPeak) + '%') : '2px'}}/>)}
+                      </span>}
+                    </span>
+                    <strong>{displayAmount(daily)}</strong>
                   </div>}
-                </div>
-                <strong>{displayAmount(daily)}</strong>
-              </div>}
-            </div>}
-            <div className="overview-counts">
-              <Link to="/search?all=1" aria-label={`共 ${items.length} 件物品`}>
-                <span>全部物品</span><strong>{items.length}</strong><span className="sr-only">共 {items.length} 件物品</span>
-              </Link>
-              <Link to="/categories"><span>分类总数</span><strong>{categories.length}</strong></Link>
+                </div> : counts}
+              </div>
+              {displayItems.length > 0 && <button type="button" className="overview-objects"
+                aria-label="选择概览展示物品" aria-haspopup="dialog" aria-describedby="overview-selection"
+                onClick={chooseDisplayItems}>
+                <span className="overview-art">
+                  {displayItems.map(item => <img key={item.id} src={assetMap.get(item.iconAssetId) ?? '/icons/items/other.webp'}
+                    className="overview-object" alt="" draggable={false} />)}
+                </span>
+                <span className="overview-edit" aria-hidden="true">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="m4 15 12-12a2 2 0 0 1 3 0l2 2a2 2 0 0 1 0 3L9 20l-6 1 1-6Zm10-10 5 5"/>
+                  </svg>
+                </span>
+                <span id="overview-selection" className="sr-only">{displayItems.map(item => item.name).join('、')}</span>
+              </button>}
             </div>
+            {totalText !== null && counts}
             {!hasReminders && <Link className="overview-clear" to="/calendar">
               <svg aria-hidden width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m12 2 8 3v7c0 5-8 10-8 10s-8-5-8-10V5z"/><path d="m8 12 3 3 5-7"/></svg>
               <span>暂无到期提醒</span>
@@ -255,12 +280,6 @@ export default function HomePage({ covered = false }: { covered?: boolean }) {
               {!!item.wishRating && <span className="shrink-0 text-caption text-danger">{item.wishRating}/5 ♥</span>}</Link>) :
               <p className="mt-3 text-secondary text-ink-secondary">暂无心愿物品</p>}
           </section>
-          {displayItems.length > 0 && <section className="overview-paper" aria-label="展示物品">
-            <div className="flex items-center justify-between"><h2 className="text-item font-semibold">展示物品</h2>
-              <button type="button" aria-label="选择概览展示物品" className="min-h-11 text-secondary text-accent" onClick={chooseDisplayItems}>选择物品</button></div>
-            <div className="mt-1 grid grid-flow-col auto-cols-fr gap-3">{displayItems.map(item => <Link key={item.id} to={`/items/${item.id}`} state={{ itemBackground: location }}
-              className="flex min-h-14 items-center gap-2 rounded-control bg-surface-sunken px-2"><img src={assetMap.get(item.iconAssetId) ?? '/icons/items/other.webp'} alt="" className="h-11 w-11 object-contain"/><span className="min-w-0 truncate text-secondary">{item.name}</span></Link>)}</div>
-          </section>}
           {popularTags.length > 0 && <section className="overview-paper">
             <SectionHeader title="常用标签"/><div className="flex flex-wrap gap-2">{popularTags.map(tag => <TagChip key={tag.id} name={tag.name} onClick={() => navigate(`/search?tag=${encodeURIComponent(tag.id)}`)}/>)}</div>
           </section>}
@@ -268,9 +287,9 @@ export default function HomePage({ covered = false }: { covered?: boolean }) {
       )}
       <ModalSheet open={pickerOpen} label="选择概览展示物品" variant="picker" size="content" onClose={() => setPickerOpen(false)}>
         <header className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-line px-4">
-          <button type="button" onClick={() => setPickerOpen(false)} className="min-h-11 px-1 text-secondary text-ink-secondary">取消</button>
-          <h2 tabIndex={-1} data-modal-autofocus className="text-section text-ink-primary outline-none">展示物品</h2>
-          <button type="button" disabled={validDraft.length === 0} onClick={() => saveDisplayItems(validDraft)} className="min-h-11 px-1 text-secondary font-medium text-accent disabled:text-ink-faint">完成</button>
+          <button type="button" onClick={() => setPickerOpen(false)} className="min-h-11 min-w-11 px-1 text-secondary text-ink-secondary">取消</button>
+          <h2 tabIndex={-1} data-modal-autofocus className="text-section text-ink-primary outline-none">概览展示物品</h2>
+          <button type="button" disabled={validDraft.length === 0} onClick={() => saveDisplayItems(validDraft)} className="min-h-11 min-w-11 px-1 text-secondary font-medium text-accent disabled:text-ink-faint">完成</button>
         </header>
         <div className="flex shrink-0 items-center justify-between gap-3 px-5 py-4 text-caption text-ink-tertiary">
           <p>{validDraft.length >= OVERVIEW_ITEMS_MAX ? '已选两件，可先取消一件' : '最多选两件，按选择顺序展示'}</p>
@@ -279,7 +298,7 @@ export default function HomePage({ covered = false }: { covered?: boolean }) {
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-2" role="group" aria-label="持有中的物品">
           {owned.map(item => {
             const selected = validDraft.indexOf(item.id)
-            return <button key={item.id} type="button" aria-pressed={selected >= 0} disabled={selected < 0 && validDraft.length >= OVERVIEW_ITEMS_MAX} className={`mb-2 flex min-h-20 w-full items-center gap-3 rounded-card border p-3 text-left transition-colors disabled:opacity-40 ${selected >= 0 ? 'border-accent-line bg-accent-soft' : 'border-line bg-surface'}`}
+            return <button key={item.id} type="button" aria-pressed={selected >= 0} disabled={selected < 0 && validDraft.length >= OVERVIEW_ITEMS_MAX} className={`mb-2 flex min-h-16 w-full items-center gap-3 rounded-card border px-3 py-2 text-left transition-colors disabled:opacity-40 ${selected >= 0 ? 'border-accent-line bg-accent-soft' : 'border-line bg-surface'}`}
               onClick={() => setDraftIds(ids => {
                 const valid = ids.filter(id => owned.some(item => item.id === id))
                 return valid.includes(item.id) ? valid.filter(id => id !== item.id) : valid.length < OVERVIEW_ITEMS_MAX ? [...valid, item.id] : valid
