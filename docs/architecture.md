@@ -127,6 +127,7 @@ npm run typecheck
 npm test
 npm run build
 
+# 另开终端启动 npm run dev -- --host=127.0.0.1 --port=5173 --strictPort
 # 浏览器只能使用项目隔离 Edge profile
 npm run browser:start -- --port=9222
 node scripts/verify.mjs
@@ -134,7 +135,7 @@ node scripts/verify-form-state.mjs
 npm run browser:stop -- --port=9222
 ```
 
-恢复回归可运行 `npm test -- src/db/repositories/backupRepository.test.ts src/services/backupService.test.ts src/features/sync/backupRejoinRebound.test.ts`。启动本地 Vite 后，上面的 `verify-form-state.mjs` 用合成 ZIP 验证过期拦截、重新确认、取消、防重、失败回滚和短屏布局。可用 `DEV_BASE`、`EDGE_TEST_PORT` 和 `VERIFY_OUTPUT` 指定本机地址、隔离端口和截图目录。
+恢复回归可运行 `npm test -- src/db/repositories/backupRepository.test.ts src/services/backupService.test.ts src/features/sync/backupRejoinRebound.test.ts`。启动本地 Vite 后，上面的 `verify-form-state.mjs` 用合成 ZIP 验证过期拦截、重新确认、取消、防重、失败回滚和短屏布局。可用 `DEV_BASE`、`EDGE_TEST_PORT` 和 `VERIFY_OUTPUT` 指定本机地址、隔离端口和截图目录。环境要求与启停方式见[浏览器测试指南](../BROWSER_TESTING.md)。
 
 同步重点测试：`src/features/sync/*test.ts`、`worker/protocolContract.test.ts`、`worker/workerPushAssembly.test.ts`。后者用真 `node:sqlite` 适配器验证 D1 batch、tag 唯一索引和分类 trigger，不连接真实 D1。浏览器测试禁止使用用户 Edge profile、导入浏览器数据或 `taskkill /IM msedge.exe`。
 
@@ -150,9 +151,7 @@ npm run browser:stop -- --port=9222
 
 诊断日志不得包含恢复码、Bearer secret、真实用户数据或完整 payload。生产 D1 迁移只按 `worker/migrations/*.sql` 顺序执行，验证前不要在真实库尝试破坏性 SQL。
 
-## 8. 保留与暂不实施的设计
-
-## 8.1 推荐目标形态与本轮范围
+## 8. 分层与维护约束
 
 ```text
 UI pages/components
@@ -166,11 +165,9 @@ repositories (Dexie transactions) ────┘
 Worker HTTP → protocol validators → push/pull pure logic → SQL/D1 migrations
 ```
 
-推荐目标仍是这套小型分层：把协议版本/运行时校验集中在 Transport 与 Worker 边界，把分类/备份规则留在 domain，把事务留在 repository；不要为了文件行数拆 `SyncEngine` 或迁移页面目录。本轮已完成的低风险优化是维护入口文档、协议常量/契约测试、分类图诊断与备份拒环校验。需要单独批准的中高风险工作包括拆分同步引擎、迁移目录、增加状态管理库或重写 D1 数据模型。
+协议版本和运行时校验集中在 Transport 与 Worker 边界，分类和备份规则留在 domain，事务留在 repository。拆分同步引擎、迁移目录、增加状态管理库或重写 D1 数据模型需要单独批准。
 
-保留：Local-first + outbox、Dexie repository 事务、F01 session epoch、Worker D1 batch、tombstone 单调性、tag 去重、备份 Replace Restore、无第三方状态库。
-
-本轮不做：全量 Clean Architecture/DDD、同步引擎大拆分、目录迁移、CRDT/OT、DI 容器、引入 ESLint/新依赖、删除历史截图或重写 Git 历史。这些没有足够的低风险收益或需要单独批准。
+维护时保留本地优先写入和 outbox、Dexie 仓储事务、F01 会话代次（session epoch）、Worker D1 批处理、删除标记的单调性、标签去重和备份替换恢复。当前不依赖第三方状态库。
 
 ## 9. 物品展示与财务约定
 

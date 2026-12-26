@@ -151,6 +151,6 @@ export function renderReport(run, comparison = null, { shotsBase64 = new Map(), 
       s.runs.map((r, i) => '第' + (r.runIndex ?? i + 1) + '轮 ' + badge(statusOf(r))).join(' · ') + '</p>').join('') + '</section>' +
     sections + comparisonSection(comparison) + '<section><h2>文件完整性</h2><pre>' + esc(JSON.stringify(run.integrity ?? { status: 'INCONCLUSIVE' }, null, 2)) + '</pre>' +
     '<h4>最终清理</h4><pre>' + esc(JSON.stringify(run.cleanup ?? [], null, 2)) + '</pre></section>' +
-    '<footer>范围：本地Windows headless Edge（disable-gpu）、开发构建、CSS视口坐标与自身平移。旋转/倾斜/祖先变换/独立scale/滚动分解、真实屏幕FPS、GPU呈现和真机手感未验证。rAF仅主线程采样；无轨迹补点。复演截图独立标记。PASS要求合同与证据成立；FAIL为明确违约；INCONCLUSIVE不可作为验收成功。</footer></div>' +
+    '<footer>范围：本机无头 Edge（disable-gpu）、开发构建、CSS视口坐标与自身平移。旋转/倾斜/祖先变换/独立scale/滚动分解、真实屏幕FPS、GPU呈现和真机手感未验证。rAF仅主线程采样；无轨迹补点。复演截图独立标记。PASS要求合同与证据成立；FAIL为明确违约；INCONCLUSIVE不可作为验收成功。</footer></div>' +
     '<script>function downloadPortable(button){const id=button.dataset.name.replace(/^motion-lab-/,"").replace(/-portable\\.json$/,"");const node=document.querySelector(\'script[data-portable="\'+id+\'"]\');if(!node)return;const url=URL.createObjectURL(new Blob([node.textContent],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download=button.dataset.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}</script></body></html>'
 }

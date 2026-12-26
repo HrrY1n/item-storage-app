@@ -1,13 +1,14 @@
 import { spawn, execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { createServer } from 'node:net'
 import { readFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import os from 'node:os'
 import { fileURLToPath } from 'node:url'
+import { assertIdentity, processIdentity, reservePort, verifyOwned } from '../../../scripts/browser-process.mjs'
 import { sha256 } from './store.mjs'
 
+export { assertIdentity, processIdentity }
 const exec = promisify(execFile)
 export const repoRoot = path.resolve(process.env.MOTIONLAB_APP_ROOT ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'))
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -20,44 +21,13 @@ export async function sourceFingerprint() {
 }
 export async function availablePort(preferred = 0) {
   if (!Number.isInteger(preferred) || preferred < 0 || preferred > 65535) throw new Error('Invalid port')
-  const reserve = port => new Promise((resolve, reject) => {
-    const socket = createServer()
-    socket.once('error', reject)
-    socket.listen({ host: '127.0.0.1', port, exclusive: true }, () => {
-      const chosen = socket.address().port
-      socket.close(error => error ? reject(error) : resolve(chosen))
-    })
-  })
-  try { return await reserve(preferred) }
-  catch (error) { if (error.code !== 'EADDRINUSE') throw error; return reserve(0) }
-}
-export async function processIdentity(pid) {
-  if (!Number.isInteger(pid) || pid < 1) throw new Error('Invalid owned PID')
-  if (process.platform !== 'win32') throw new Error('BLOCKED: process verification requires Windows')
-  const script = '$p=Get-CimInstance Win32_Process -Filter "ProcessId = ' + pid + '"; if($p){[pscustomobject]@{pid=$p.ProcessId;exe=$p.ExecutablePath;command=$p.CommandLine;created=$p.CreationDate.ToUniversalTime().ToString("o")}|ConvertTo-Json -Compress}'
-  const { stdout } = await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: 10000 })
-  return stdout.trim() ? JSON.parse(stdout) : null
-}
-export function assertIdentity(actual, expected) {
-  if (!actual || actual.pid !== expected.pid || !actual.command || !actual.exe) throw new Error('BLOCKED: owned process is not identifiable')
-  if (expected.created && actual.created !== expected.created) throw new Error('BLOCKED: owned PID was reused')
-  const command = new Set((actual.command.match(/(?:[^\s"]|"[^"]*")+/g) ?? []).map(value => value.replaceAll('"', '').toLowerCase().replaceAll('\\', '/')))
-  for (const token of expected.tokens)
-    if (!command.has(token.toLowerCase().replaceAll('\\', '/'))) throw new Error('BLOCKED: process command mismatch')
-  return actual
-}
-async function verifyOwned(expected, port) {
-  const actual = assertIdentity(await processIdentity(expected.pid), expected)
-  const script = '@(Get-NetTCPConnection -State Listen -LocalPort ' + port + ' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique) | ConvertTo-Json -Compress'
-  const { stdout } = await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: 10000 })
-  const value = stdout.trim() ? JSON.parse(stdout) : []
-  const owners = Array.isArray(value) ? value : [value]
-  if (owners.length !== 1 || owners[0] !== expected.pid) throw new Error('BLOCKED: port does not belong to this process')
-  return actual
+  try { return await reservePort(preferred) }
+  catch (error) { if (error.code !== 'EADDRINUSE') throw error; return reservePort(0) }
 }
 async function npmRun(script, args) {
-  const npm = path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js')
-  return exec(process.execPath, [npm, 'run', script, '--', ...args], { cwd: repoRoot, windowsHide: true, env: { ...process.env, npm_config_cache: path.join(repoRoot,'.tmp/npm-cache'), npm_config_offline:'true', npm_config_update_notifier:'false' }, timeout: 45000, maxBuffer: 1024 * 1024 })
+  const windows = process.platform === 'win32'
+  const prefix = windows ? [path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js')] : []
+  return exec(windows ? process.execPath : 'npm', [...prefix, 'run', script, '--', ...args], { cwd: repoRoot, windowsHide: true, env: { ...process.env, npm_config_cache: path.join(repoRoot,'.tmp/npm-cache'), npm_config_offline:'true', npm_config_update_notifier:'false' }, timeout: 45000, maxBuffer: 1024 * 1024 })
 }
 async function waitFor(operation, timeoutMs = 30000) {
   const deadline = Date.now() + timeoutMs
@@ -78,12 +48,13 @@ export async function ensureDevServer({ port = 5173, log = () => {} } = {}) {
   const chosen = await availablePort(port)
   const nonce = randomUUID()
   const script = fileURLToPath(new URL('./dev-server.mjs', import.meta.url))
-  const child = spawn(process.execPath, [script, String(chosen), nonce], { cwd: repoRoot, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] })
+  const argv = [script, String(chosen), nonce]
+  const child = spawn(process.execPath, argv, { cwd: repoRoot, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] })
   let stderr = ''
   child.stderr.on('data', data => { stderr += data })
   child.stdout.on('data', () => {})
   child.on('error', error => { stderr += String(error) })
-  const expected = { pid: child.pid, tokens: [script, nonce] }
+  const expected = { pid: child.pid, argv, tokens: [script, nonce] }
   const baseUrl = 'http://127.0.0.1:' + chosen
   const stop = async () => {
     if (child.exitCode !== null) return 'already exited'
@@ -128,7 +99,7 @@ export async function ensureEdge({ port = 9225, log = () => {} } = {}) {
   // Never connect to an occupied port, even if an old PID file appears plausible.
   await npmRun('browser:start', ['--port=' + chosen, '--profile=' + profile])
   const record = JSON.parse(await readFile(pidFile, 'utf8'))
-  const expected = { pid: record.pid, tokens: ['--remote-debugging-port=' + chosen, '--user-data-dir=' + profile,
+  const expected = { pid: record.pid, exe: record.executable, argv: record.args, created: record.created, tokens: ['--remote-debugging-port=' + chosen, '--user-data-dir=' + profile,
     '--disable-sync', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-features=ImportOnEachLaunch'] }
   const stop = async () => {
     const actual = await processIdentity(expected.pid)

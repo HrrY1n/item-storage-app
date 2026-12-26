@@ -11,11 +11,12 @@
  *   7. 删除后从首页/分类/搜索全部消失
  *   8. 再刷新删除状态保持
  *
- * 前提：vite dev server 在 5173；无头浏览器 CDP 在 9222（全新 user-data-dir）。
+ * 前提：vite dev server 在 5173；项目隔离 Edge 在 9222（每次新建临时上下文）。
  */
 import { mkdir, writeFile } from 'node:fs/promises'
+import { verifiedCdp } from './test-edge.mjs'
 
-const CDP = process.env.VERIFY_CDP ?? 'http://127.0.0.1:9222'
+const CDP = process.env.VERIFY_CDP ?? 'http://127.0.0.1:' + (process.env.EDGE_TEST_PORT ?? '9222')
 const BASE = process.env.DEV_BASE ?? 'http://127.0.0.1:5173'
 const OUT = process.env.VERIFY_OUTPUT ?? '.tmp/browser-verification'
 let browserWs
@@ -102,16 +103,22 @@ class Session {
 }
 
 async function run() {
+  if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(BASE)) throw new Error('Expected a local DEV_BASE')
   await mkdir(OUT, { recursive: true })
-  const version = await (await fetch(`${CDP}/json/version`)).json()
+  const version = await verifiedCdp(CDP)
   browserWs = new WebSocket(version.webSocketDebuggerUrl)
   await new Promise((resolve) => browserWs.addEventListener('open', resolve, { once: true }))
   const browser = new Session(browserWs)
   // 每次验证使用临时上下文，不清理既有 IndexedDB 或同步队列。
   const { browserContextId } = await browser.send('Target.createBrowserContext', { disposeOnDetach: true })
   const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank', browserContextId })
-  const target = (await (await fetch(`${CDP}/json/list`)).json()).find((entry) => entry.id === targetId)
+  const response = await fetch(`${CDP}/json/list`, { redirect: 'error', signal: AbortSignal.timeout(3000) })
+  if (!response.ok) throw new Error('CDP HTTP ' + response.status)
+  const target = (await response.json()).find((entry) => entry.id === targetId)
   if (!target) throw new Error('Isolated verification target was not created.')
+  if (new URL(target.webSocketDebuggerUrl).origin !== new URL(version.webSocketDebuggerUrl).origin) {
+    throw new Error('Unexpected page CDP endpoint')
+  }
   const ws = new WebSocket(target.webSocketDebuggerUrl)
   await new Promise((r) => ws.addEventListener('open', r, { once: true }))
   const s = new Session(ws)

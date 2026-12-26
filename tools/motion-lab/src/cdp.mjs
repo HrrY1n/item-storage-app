@@ -40,7 +40,7 @@ export class Session {
       try { this.ws.send(JSON.stringify({ id, method, params })) }
       catch (error) { clearTimeout(timeout); this.pending.delete(id); reject(error) }
     })
-    if (reply.error) throw new Error(method + ': ' + JSON.stringify(reply.error))
+    if (reply.error) throw new Error(method + ': ' + JSON.stringify(reply.error), { cause: reply.error })
     return reply.result
   }
   async ev(expression, { awaitPromise = true } = {}) {
@@ -79,6 +79,38 @@ export function allowedRequest(url, baseUrl) {
     return parsed.protocol === 'http:' && parsed.origin === baseUrl && !parsed.pathname.startsWith('/api/')
   } catch { return false }
 }
+export function interceptRequests(page, baseUrl, requests, blocked) {
+  // A navigation can cancel a local icon while Fetch.continueRequest is in flight.
+  // Keep the cancellation in the trace and require independent evidence from Network.
+  const pendingIcons = new Map()
+  page.on('Network.loadingFailed', event => {
+    const entry = pendingIcons.get(event.requestId)
+    if (entry && event.type === 'Image' && event.canceled === true && event.errorText === 'net::ERR_ABORTED') {
+      entry.canceled = true
+    }
+  })
+  page.on('Fetch.requestPaused', async event => {
+    const { request, resourceType, requestId, networkId } = event
+    const allowed = allowedRequest(request.url, baseUrl)
+    const entry = { url: request.url, method: request.method, type: resourceType, blocked: !allowed }
+    requests.push(entry)
+    if (!allowed) {
+      blocked.push(entry)
+      return page.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' })
+    }
+    if (networkId && resourceType === 'Image' && request.method === 'GET' && request.url.startsWith(baseUrl + '/icons/')) {
+      pendingIcons.set(networkId, entry)
+    }
+    try {
+      await page.send('Fetch.continueRequest', { requestId })
+    } catch (error) {
+      if (!entry.canceled || error.cause?.code !== -32602 || error.cause.message !== 'Invalid InterceptionId.') throw error
+      entry.interceptionExpired = true
+    } finally {
+      pendingIcons.delete(networkId)
+    }
+  })
+}
 export async function createIsolatedPage(cdpBase, { baseUrl, verifyOwnership } = {}) {
   if (!verifyOwnership || !baseUrl) throw new Error('BLOCKED: verified ownership and local origin are required')
   await verifyOwnership()
@@ -110,14 +142,7 @@ export async function createIsolatedPage(cdpBase, { baseUrl, verifyOwnership } =
     const pageSocket = new URL(target.webSocketDebuggerUrl)
     if (pageSocket.host !== endpoint.host) throw new Error('Unexpected page socket identity')
     page = await connect(pageSocket.href, 'page')
-    page.on('Fetch.requestPaused', async event => {
-      const allowed = allowedRequest(event.request.url, baseUrl)
-      const entry = { url: event.request.url, method: event.request.method, type: event.resourceType, blocked: !allowed }
-      requests.push(entry)
-      if (!allowed) blocked.push(entry)
-      await page.send(allowed ? 'Fetch.continueRequest' : 'Fetch.failRequest',
-        allowed ? { requestId: event.requestId } : { requestId: event.requestId, errorReason: 'BlockedByClient' })
-    })
+    interceptRequests(page, baseUrl, requests, blocked)
     await page.send('Network.enable')
     await page.send('Network.setBypassServiceWorker', { bypass: true })
     await page.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] })

@@ -384,9 +384,7 @@ function parseSwManifest(swText) {
  */
 const RUN_ID = `${Date.now()}`
 async function freshProfile(name) {
-  const dir = path.join(TMP, `profile-${RUN_ID}-${name}`)
-  await mkdir(dir, { recursive: true })
-  return dir
+  return path.join(root, '.tmp', 'edge-test-profile-' + CDP_PORT, `pwa-offline-${RUN_ID}-${name}`)
 }
 
 /** 在线首次安装：返回 SW 状态与缓存快照 */

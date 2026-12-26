@@ -4,7 +4,7 @@
 
 ## 在项目根目录验收
 
-先安装项目依赖。浏览器验收需要 Windows、Edge 和可用的本机端口。入口会通过项目的 `browser:start` 和 `browser:stop` 管理浏览器，不要另外启动同端口的实例。省略 `--out` 时每次生成新的运行标识。
+先安装项目依赖。浏览器验收支持 macOS 和 Windows，需要安装 [Microsoft Edge](../../BROWSER_TESTING.md) 并预留本机端口。入口会通过项目的 `browser:start` 和 `browser:stop` 管理浏览器，不要另外启动同端口的实例。省略 `--out` 时每次生成新的运行标识。
 
 ```powershell
 node --test tools/motion-lab/test/*.test.mjs
@@ -20,7 +20,7 @@ node tools/motion-lab/verification/motion-acceptance.mjs --scenario=all --repeat
 
 结果位于项目根目录的 `.tmp/motion-lab/<runId>/`。查看 `manifest.json` 中的各轮状态、检查项、上下文清理、指纹及文件校验值。默认还会生成 `report.html`。`open-report.cmd` 打开最近一次实际生成的报告，`--no-report` 不更新该指针。`baselines/*.json` 是固定历史对照。只有显式指定 `--save-baseline` 才会在 `.tmp/motion-lab/candidates/` 新建候选。
 
-`source.appFingerprint` 来自应用源文件。`source.toolFingerprint` 覆盖核心入口和 `src` 中的工具模块。`source.acceptanceFingerprint` 是扩展入口原始字节的 SHA-256，须与同目录 [.gitattributes](verification/.gitattributes) 一起维护。改动验收脚本后应重新运行验证，历史报告保留原指纹。
+`source.appFingerprint` 来自应用源文件。`source.toolFingerprint` 覆盖核心入口、`src` 中的工具模块和[共用进程检查](../../scripts/browser-process.mjs)。`source.acceptanceFingerprint` 是扩展入口原始字节的 SHA-256，须与同目录 [.gitattributes](verification/.gitattributes) 一起维护。改动验收脚本后应重新运行验证，历史报告保留原指纹。
 
 ## 边界验证
 

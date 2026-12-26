@@ -1,131 +1,82 @@
-# 浏览器测试隔离
+# Itemory 浏览器测试
 
-项目的验证脚本只连接本机 CDP，不应该直接使用日常 Edge Profile。启动测试浏览器时使用：
+在项目根目录使用 Node.js 22.12 或更高版本、npm 和 Microsoft Edge。首次运行先执行 `npm ci`。所有验证只使用合成数据、本机服务和[项目隔离启动器](scripts/start-test-edge.mjs)。数据保护要求见 [AGENTS.md](AGENTS.md)。
 
-```powershell
+## 快速验证
+
+在一个终端启动 Vite，保持它运行。端口被占用时先确认已有服务，避免连错项目。
+
+```sh
+npm run dev -- --host=127.0.0.1 --port=5173 --strictPort
+```
+
+在另一个终端依次运行以下命令。启动成功后才能运行验证。验证失败或中断时也要执行最后一条停止命令。
+
+```sh
 npm run browser:start -- --port=9222
 node scripts/verify.mjs
 npm run browser:stop -- --port=9222
 ```
 
-需要同时运行第二个 CDP 会话时换端口，例如：
+[基础回归](scripts/verify.mjs)在一次性浏览器上下文中验证新增、编辑、搜索、分类、删除、刷新和日历。需要更换开发端口时，`DEV_BASE` 只接受形如 `http://127.0.0.1:5173` 或 `http://localhost:5173` 的本机地址。运行结束后关闭上下文，保留原有测试配置和数据。截图默认写到 `.tmp/browser-verification/`。
 
-```powershell
+## macOS 与 Windows
+
+- macOS 自动查找 `/Applications` 和当前用户的 `~/Applications` 下的 `Microsoft Edge.app`。Windows 优先查找两个 Program Files 目录，再查找 PATH 中的 `msedge.exe`。在 PowerShell 中可用 `Set-Location -LiteralPath 'D:\Codex\Markitem App'` 进入项目。
+- 非标准安装可通过 `EDGE_PATH` 或优先级更高的 `--edge` 指定可执行文件。含空格的路径要作为一个参数传递，例如 `npm run browser:start -- --port=9222 --edge="/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"`。
+- 每个端口只使用本项目的 `.tmp/edge-test-profile-<端口>/`。启动器显式传入 `--user-data-dir`，关闭同步、扩展、首次运行、默认浏览器检查和启动导入。不要登录、导入数据、复用日常浏览器目录或直接启动 Edge。
+- [停止脚本](scripts/stop-test-edge.mjs)只处理本项目对应端口的 PID 记录。端口占用、记录和进程不符时，先核对原会话或另选端口。禁止按进程名批量结束浏览器。不要清空 IndexedDB、同步队列或既有测试配置。
+
+需要第二个会话时，以下脚本默认使用 9223。其他支持 `EDGE_TEST_PORT` 的脚本要把变量设成启动时使用的端口。基础回归也支持 `VERIFY_CDP` 指定本机 CDP 地址，例如 `http://127.0.0.1:9223`。仅更改启动命令中的端口不会改变其他脚本的默认值。
+
+```sh
 npm run browser:start -- --port=9223
 node scripts/verify-reduced-motion.mjs
 npm run browser:stop -- --port=9223
 ```
 
-`start-test-edge.mjs` 使用项目 `.tmp` 下的独立 Profile，并强制关闭同步、扩展、首次运行导入和组件更新。测试 Profile 不登录 Microsoft 账户，也不会读取 `%LOCALAPPDATA%\Microsoft\Edge\User Data`。
+## 专项回归
 
-停止时只使用 `stop-test-edge.mjs` 记录的 PID。不要使用 `taskkill /IM msedge.exe`，因为那会杀掉用户正在使用的正常 Edge。
+下表中的命令在已启动的隔离 Edge 中运行，默认端口为 9222。开发服务使用本机 5173，预览服务使用 4173。需要预览时先执行 `npm run build`，再在独立终端运行以下命令。
 
-## 布局与交互回归
-
-在项目的隔离 Edge 和本地 Vite 就绪后，可用 `node scripts/verify-panel-transition.mjs` 检查详情、编辑、草稿保护及减弱动效，用 `node scripts/verify-short-sheets.mjs` 检查短屏与键盘占用。通过 `VERIFY_OUTPUT` 为每次运行指定不同的项目 `.tmp/` 子目录。`EDGE_TEST_PORT` 和 `DEV_BASE` 分别指定项目测试端口和本机服务地址。
-
-[MotionLab 的场景与边界验收](tools/motion-lab/README.md)自行管理独立的开发服务及项目测试浏览器。结果保留在本机 `.tmp/motion-lab/`，不随源码提交。
-
-启动 `npm run dev -- --host=127.0.0.1`，再按上述方式启动测试 Edge，运行 `node scripts/verify-design.mjs`。脚本覆盖手机底栏、桌面侧栏与分栏、卡片跳转、点阵保修、逐卡展开/收起（44px 触控区域、Enter/空格键与独立状态）、组合筛选、重置、网格/列表、键盘分段控件、弹窗、深浅主题、减少动效和 375–1440px 的横向溢出检查。截图与断言结果写入 `.tmp/design-optimization/verified/`。
-
-`verify.mjs` 和 `verify-design.mjs` 每次创建临时浏览器上下文，分别验证完整 CRUD 和演示数据界面；关闭连接后自动丢弃该上下文，不清空既有 Profile 的 IndexedDB、同步队列或缓存。
-
-`node scripts/verify-form-state.mjs` 使用相同的 Vite :5173 / Edge :9222 入口，在一次性上下文中回归金额提交、转为持有、出售、同步关闭、备份预览过期与恢复回滚、原生导航、缺失物品、站内草稿确认和整页离开提示。API 全部拦截，不连接生产数据或调用模型；结果与截图写入 `.tmp/form-state-verification/`。
-
-`verify-2c.mjs`、`verify-purchase.mjs`、`verify-additional-cost.mjs` 和 `verify-deploy.mjs` 的临时截图写入 `.tmp/browser-verification/` 下对应子目录。`docs/screenshots/` 保留 README 与正式验收文档使用的预览和证据。
-
-`node scripts/verify-list-state.mjs`（2026-10-30 新增）在四个一次性上下文中回归列表会话状态：底栏切页返回/刷新恢复搜索词、排序、视图与状态 tab，重置筛选后的存储写回，损坏 JSON / 非法枚举 / 已删除分类的安全回退，新浏览器上下文不继承旧会话，以及详情面板往返与恢复机制的兼容。结果与截图写入 `.tmp/list-state-verification/`。
-
-`node scripts/verify-recognition.mjs` 使用合成图片和拦截的 AI 响应，验证多选、继续添加、移除、数量限制、逐张裁剪与一次识别请求，以及取消和表单核对。可通过 `AI_VERIFY_CDP`、`AI_VERIFY_APP_URL` 和 `AI_VERIFY_OUTPUT` 指定隔离端口与输出目录；不调用真实模型。
-
-过渡类断言通过 `until` / `poll` 等待终态，避免把 React 提交、退出过渡或折叠过程误判为回归。创建面板的入场与异步查询独立，查询未就绪时面板照常上滑，显示「正在载入表单」。动效专项见 [MotionLab](tools/motion-lab/README.md)。
-
-## 物品分类与旧库补齐
-
-先启动 `npm run dev -- --host=127.0.0.1` 和生产 preview。此用例需要未使用过的项目测试 Profile，例如另选一个空闲端口 `9234`；不删除或清空之前的测试 Profile：
-
-```powershell
-npm run browser:start -- --port=9234
-$env:EDGE_TEST_PORT = '9234'
-node scripts/verify-categories.mjs
-npm run browser:stop -- --port=9234
-```
-
-脚本在隔离开发 origin 写入冻结的旧版 6+15 分类和三件验收物品，再由实际 Boot 完成增量升级；逐项检查旧 ID、物品归属、原 outbox、七个一级和 49 个二级、父子件数、直接归入大类的提示、折叠与跳转、表单保存、浅深色、短屏和桌面布局。独立生产 origin 检查全新安装和离线刷新。全程不清空数据库，截图与结果写入 `.tmp/browser-verification/categories/`。
-
-## 图标库与离线资源
-
-先完成生产构建并启动 preview，再连接项目隔离 Profile：
-
-```powershell
-npm run build
+```sh
 npm run preview -- --host=127.0.0.1 --port=4173 --strictPort
-# 在另一终端运行；已有同端口测试 Edge 时可直接执行 verify:icons。
-npm run browser:start -- --port=9222
-npm run verify:icons
-npm run browser:stop -- --port=9222
 ```
 
-`scripts/verify-icon-library.mjs` 检查九类动态数量、移动三列分类/四列图标、全局搜索、滚动恢复、单击后仅更新待保存表单、最近使用/选中状态、键盘焦点、浅深色、桌面布局，以及全部注册 WebP 的离线解码、768×768 尺寸和透明角落。脚本复用隔离测试 Profile，保留已有数据和缓存。截图和结果写入 `.tmp/browser-verification/icon-library-v2/`。
+| 命令 | 服务 | 核验内容 |
+|---|---|---|
+| `node scripts/verify-categories.mjs` | 开发和预览 | 旧分类补齐、物品归属与待同步记录、折叠、表单选择、离线分类封面 |
+| `node scripts/verify-form-state.mjs` | 开发 | 草稿保护、备份预览过期、恢复回滚和短屏布局 |
+| `node scripts/verify-recognition.mjs` | 开发 | [AI 辅助录入](docs/ai-recognition.md)的图片裁剪、模拟响应、取消与显式保存 |
+| `node scripts/verify-design.mjs` | 开发 | 移动和桌面布局、主题、保修卡片、键盘与减少动效 |
+| `node scripts/verify-list-state.mjs` | 开发 | 列表会话、筛选恢复与异常值回退 |
+| `node scripts/verify-panel-transition.mjs` | 开发 | 详情与编辑转场、草稿保护和减弱动效 |
+| `node scripts/verify-short-sheets.mjs` | 开发 | 短屏和键盘占用 |
+| `npm run verify:icons` | 预览 | 图标选择、键盘焦点与全部内置图标离线解码 |
+| `npm run verify:warranty` | 预览 | 按月保修、月末与闰年、日期确认和离线保存 |
 
-## 按月保修与日期确认
+[分类脚本](scripts/verify-categories.mjs)在一次性上下文中使用两个不同的本机地址。开发端写入旧版 6 个一级、15 个二级分类和三件合成物品，预览端验证首次安装和离线刷新。用 `DEV_BASE` 和 `PREVIEW_BASE` 指定服务地址，用 `VERIFY_OUTPUT` 更改默认输出目录 `.tmp/browser-verification/categories/`。AI 验证单独使用 `AI_VERIFY_CDP`、`AI_VERIFY_APP_URL` 和 `AI_VERIFY_OUTPUT`。测试截图和记录保留在本机 `.tmp/`。
 
-先构建并在 :4173 启动生产 preview（同上）。验证可复用隔离 Profile，不清空 IndexedDB；第二个浏览器会话示例：
+[MotionLab](tools/motion-lab/README.md) 自行管理开发服务和隔离 Edge。运行它的场景或边界验证时无需预先启动浏览器。
 
-```powershell
-npm run browser:start -- --port=9224
-$env:EDGE_TEST_PORT = '9224'
-npm run verify:warranty
-npm run browser:stop -- --port=9224
-```
+## PWA 离线与更新
 
-`scripts/verify-warranty.mjs` 覆盖默认 12 个月、3/6/24 个月与自定义整月、闰年/月末、日期草稿取消和确认、禁止早于购买日、历史指定日期/空值兼容、无效月数阻止保存、未保存提示、心愿转持有、嵌套弹层 Escape、浅深色、375×568 短屏、桌面和离线保存刷新。截图与结果写入 `.tmp/browser-verification/warranty/`。测试只通过表单创建带验收前缀的物品并保留它们。[保修录入预览](README.md#保修录入)
+会更改版本、图片、构建产物或 Service Worker 行为的实验，先用 `git archive` 将已验证的提交导出到项目 `.tmp/` 内的独立测试目录。确认该提交包含要验证的修改，未提交的工作区改动不会自动带入。以下操作均在测试目录中进行，先执行 `npm ci` 和 `npm run build`。不要在日常源码或 `dist/` 上切换实验版本。
 
-iPhone 真机验证时，打开购买日期，依次改年、月、日，弹层应保持打开。取消保留旧值，点「确定」才更新表单。分别验证按月选择、清除/不适用和「转为持有」，再保存并重新打开物品。
+- [离线冷启动](scripts/verify-pwa-offline.mjs)运行 `npm run verify:pwa-offline`。脚本通过项目启动器管理会话，默认 CDP 端口 9333，本地服务端口 4290。每组场景使用独立子目录，重启时复用同一组配置，检查离线深链、服务器无响应和更新失败后的可用性。
+- [版本切换](scripts/verify-pwa-update.mjs)使用 9223。脚本临时修改版本和图标，在同一地址切换两套构建，核对已加载的资源、表单期间延迟更新、离线提示和数据保留。运行期间不要编辑测试目录。
 
-## PWA 更新端到端测试（Build A → Build B）
-
-验证 Service Worker 更新时，在同一个 origin 上先后提供两套生产构建。[更新验证脚本](scripts/verify-pwa-update.mjs)会临时修改版本和图标资源，先按下方工作目录规则准备独立测试副本，以下命令都在该副本执行。
-
-```powershell
+```sh
 npm run browser:start -- --port=9223
 npm run verify:pwa-update
 npm run browser:stop -- --port=9223
 ```
 
-它做了什么：
-
-1. 临时把 `APP_VERSION` 改成 0.6.0 构建一次（Build A）、再改成 0.6.1 构建一次（Build B），分别落到本次专用的 `.tmp/icon-v2-pwa-swap-<时间>/a|b`
-2. 起一个本地静态服务（含 SPA fallback，`sw.js` 用 `no-store`），通过指针文件切换当前生效的构建 —— **同一 origin 换内容**
-3. 切换内容后**不做整页导航**（否则浏览器直接拉新 HTML，会绕过 Service Worker，测的就不是 SW 更新）
-4. 用「已加载 bundle 的文件名 hash」判定当前页面跑的是哪一套，而不是靠页面文案
-5. 覆盖：启动检查 / 节流 / 前台恢复自动升级 / IndexedDB 数据保留 / 表单期间绝不 reload / 浏览器返回的放弃确认 / 离开表单自动应用 / 设置页手动检查（最新 + 离线）
-
-注意事项：
-
-- 全程只用项目隔离 profile（`.tmp/edge-test-profile-*`），不碰日常 Edge
-- 测试在启动器会话下另建一次性浏览器上下文，写入合成数据（`update-test-item`、`user-cat-test` 等），结束后丢弃该上下文；既有 profile 的 IndexedDB、outbox 和 SW 缓存保留，不会影响本次首次安装判定
-- 脚本内含两次约 61 秒的节流等待，完整运行约 3 分钟
-- iOS 挂起无法在无头浏览器中真实模拟：`visibilitychange` 是脚本派发的合成事件，真机仍需人工确认
-
-图标库 2.0 的扩展在 `http://127.0.0.1:4190` 交换构建并改变相同 URL 的 `phone.webp` 内容，检查响应 SHA-256 和浏览器 40px 解码像素均被替换、旧 SVG 元数据原位升级、preset 去重、物品/分类/标签及待同步条目保留，以及在线更新请求返回 503 时不会提示“最新”。它在 `try/finally` 中恢复临时修改的源码和图片；测试产物与测试数据保留在隔离目录，不删除 Profile、IndexedDB 或缓存。
-
 ## iPhone 离线与动效验收
 
-使用目标构建与隔离测试资料，记录提交、iPhone 型号、iOS 版本和入口（Safari 或主屏 PWA）。
+使用合成资料，记录构建、机型、系统版本和入口。桌面模拟无法覆盖 iOS 的进程挂起、键盘和原生手势。
 
-- 首次联网安装并打开应用，开启飞行模式并关闭 Wi-Fi，彻底退出应用后从主屏冷启动，再验证离线深链和原地更新。排查冷启动时核对控制页面的 Service Worker 与 Cache Storage 中的 `/` App Shell。历史实测中 Cloudflare 将 `/index.html` 307 重定向到 `/`，现行预缓存入口与导航回落都使用 `/`。
-- 验证应用内置图标更新时，核对已加载构建和对应 WebP 资源，再断网打开图标库。iOS 主屏安装图标属于另一入口，单独记录它的显示结果。
-- 用两件合成物品检查慢加载。打开 A，在加载完成前返回并打开 B。A 的结果到达后仍应显示 B，返回列表后应能正常滚动。
-- 用长短内容分别检查详情入场、下拉关闭和回弹、详情与编辑往返、键盘出现后的滚动、放弃草稿确认及嵌套弹层。切换系统「减弱动态效果」，复查焦点、关闭与滚动。
-- 横竖屏切换、地址栏收起或展开后，复查面板边界和长内容滚动。连续切换底栏后，选中项应与最终页面一致。记录构建和设备上的实际结果，桌面模拟无法验证 iOS 键盘与系统手势。
-
-历史结果限于当时的构建与设备。2026-10-09，`42c292b` 在实际使用的一台 iPhone 通过了飞行模式冷启动、联网无代理冷启动与保留安装的原地更新。
-
-## 含空格的固定工作目录与离线测试
-
-Windows PowerShell 请使用 Set-Location -LiteralPath 'D:\Codex\Markitem App'，再运行 npm 命令。Node 子进程使用参数数组和明确 cwd，不拼接项目路径到 shell 命令。
-
-npm run verify:pwa-offline 现统一通过 scripts/start-test-edge.mjs 和 scripts/stop-test-edge.mjs 管理隔离 Edge，只停止本次记录的 PID，所有 Profile 位于项目 .tmp/。
-
-会临时改变版本、图片、构建产物或 SW 行为的 PWA 测试，必须先用 git archive 从当前已验证树导出到项目 .tmp/ 内的独立测试副本，再在副本安装锁定依赖并构建、运行；不得在日常源码或 dist 上切换实验版本。保留合成测试证据，不清空既有业务库或 outbox。
+- 主屏 PWA 首次联网打开后，断网并彻底退出，再从主屏冷启动。核对离线深链、图标和原地更新。排查时检查 Service Worker 是否接管页面、Cache Storage 是否包含 `/` 对应的应用壳。此前部署环境会把 `/index.html` 以 307 重定向到 `/`，因此[预缓存配置](vite.config.ts)和导航回退都直接使用 `/`。
+- 打开物品 A，在加载完成前返回并打开 B。A 返回后仍应显示 B，返回列表后应能正常滚动。
+- 检查详情下拉与回弹、编辑往返、键盘遮挡、放弃草稿、嵌套弹层和日期确认。横竖屏、深浅色和减少动态效果下复查焦点、滚动和底栏选中项。
+- 原生安装版沿用原应用标识，按 [iOS 工程说明](docs/ios-packaging.md)原位更新。保留本体、业务数据和未保存草稿。

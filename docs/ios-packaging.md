@@ -5,7 +5,7 @@
 ## 环境
 
 - macOS 和完整 Xcode（仅有 Xcode Command Line Tools 不够）。使用 iOS / iPadOS 27 SDK 的 Xcode 27 需要 macOS 26.6 或更新版本，具体组合以苹果的 Xcode 系统要求为准。
-- Node.js 22.12 或更高版本（本次使用 24），以及 npm。
+- Node.js 22.12 或更高版本，以及 npm。
 - 真机安装需要在 Xcode 中登录自己的 Apple 账户并设置签名 Team。免费个人团队的签名有到期限制，具体以苹果当前规则为准。
 - 首次打开 Xcode 时需要联网解析 Swift Package 依赖。
 

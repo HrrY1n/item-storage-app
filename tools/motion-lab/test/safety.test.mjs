@@ -5,7 +5,7 @@ import { mkdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { ArtifactStore, safeName, newRunId, motionLabRoot } from '../src/store.mjs'
 import { availablePort, assertIdentity, cleanupResources } from '../src/env.mjs'
-import { allowedRequest, createIsolatedPage } from '../src/cdp.mjs'
+import { allowedRequest, createIsolatedPage, interceptRequests } from '../src/cdp.mjs'
 
 test('F17 names reject traversal, separators and reserved Windows paths', () => {
   for (const value of ['../x', 'x/y', 'x\\y', 'C:x', '', 'CON', '.hidden']) assert.throws(() => safeName(value))
@@ -54,4 +54,40 @@ test('network allowlist denies API, remote and wrong local ports before navigati
   for (const url of ['https://example.invalid/', base + '/api/sync/push', 'http://127.0.0.1:5556/', 'file:///C:/secret', 'ws://example.invalid/'])
     assert.equal(allowedRequest(url, base), false)
   await assert.rejects(() => createIsolatedPage(base), /ownership/)
+})
+
+test('only a matching canceled local icon can lose its interception during navigation', async () => {
+  const base = 'http://127.0.0.1:5555'
+  const icon = { url: base + '/icons/items/pot.webp', method: 'GET' }
+  const paused = { requestId: 'fetch-1', networkId: 'net-1', request: icon, resourceType: 'Image' }
+  const canceled = { requestId: 'net-1', type: 'Image', canceled: true, errorText: 'net::ERR_ABORTED' }
+  const expired = { code: -32602, message: 'Invalid InterceptionId.' }
+  const listeners = {}, requests = [], blocked = []
+  let failure = canceled, cause = expired, lastMethod
+  interceptRequests({
+    on(name, listener) { listeners[name] = listener },
+    async send(method) {
+      lastMethod = method
+      if (failure) listeners['Network.loadingFailed'](failure)
+      throw new Error('protocol failure', { cause })
+    },
+  }, base, requests, blocked)
+  const pause = event => listeners['Fetch.requestPaused'](event)
+  await pause(paused)
+  assert.equal(lastMethod, 'Fetch.continueRequest')
+  assert.equal(requests[0].canceled, true)
+  assert.equal(requests[0].interceptionExpired, true)
+  for (failure of [null, { ...canceled, requestId: 'net-2' }, { ...canceled, canceled: false },
+    { ...canceled, type: 'Script' }, { ...canceled, errorText: 'net::ERR_FAILED' }]) {
+    await assert.rejects(pause(paused), /protocol failure/)
+  }
+  failure = canceled
+  await assert.rejects(pause({ ...paused, resourceType: 'Script' }), /protocol failure/)
+  await assert.rejects(pause({ ...paused, request: { ...icon, url: base + '/api/sync/pull' } }), /protocol failure/)
+  assert.equal(lastMethod, 'Fetch.failRequest')
+  assert.equal(blocked.length, 1)
+  cause = { ...expired, code: -32000 }
+  await assert.rejects(pause(paused), /protocol failure/)
+  cause = { ...expired, message: 'Invalid parameters' }
+  await assert.rejects(pause(paused), /protocol failure/)
 })

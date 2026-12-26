@@ -43,7 +43,7 @@ async function sourceMetadata(env) {
     }
   }
   await collect(path.join(motionLabRoot, 'src'))
-  files.push(fileURLToPath(import.meta.url))
+  files.push(fileURLToPath(import.meta.url), fileURLToPath(new URL('../../scripts/browser-process.mjs', import.meta.url)))
   files.sort()
   const hashes = await Promise.all(files.map(async file => path.relative(motionLabRoot, file) + ':' + sha256(await readFile(file))))
   const git = args => execFileSync('git', ['--no-optional-locks', ...args], { cwd: repoRoot, windowsHide: true, stdio: ['ignore','pipe','pipe'] }).toString().trim()

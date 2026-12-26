@@ -10,10 +10,10 @@
 | [物品分类](categories.md) | 七个一级、49 个二级分类、旧数据更新与当前页面 |
 | [架构与维护入口](architecture.md) | 分层、版本、数据与同步边界 |
 | [工程规则](../AGENTS.md) | 数据保护与测试安全要求 |
-| [浏览器测试](../BROWSER_TESTING.md) | 隔离 Edge、图标库、保修、PWA 和 iPhone 真机验收 |
+| [浏览器测试](../BROWSER_TESTING.md) | macOS 和 Windows 隔离 Edge、专项回归、PWA 与 iPhone 真机验收 |
 | [图标资源说明](../assets/item-icons/README.md) | 素材规范与来源 |
 | [物品展示与财务约定](architecture.md#9-物品展示与财务约定) | 卡片与列表共用的金额、处置与缺失值规则 |
-| [AI 识别说明](ai-recognition.md) | AI 辅助录入的接口边界、限制与验证记录 |
+| [AI 识别说明](ai-recognition.md) | AI 辅助录入的接口边界、限制与验证方法 |
 | [iOS 工程](../iOS-开始使用.md) | [构建与真机验收](ios-packaging.md) |
 | [MotionLab](../tools/motion-lab/README.md) | 现行的动效验收入口与复测工具 |
 
