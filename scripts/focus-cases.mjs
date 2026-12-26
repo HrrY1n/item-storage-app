@@ -19,9 +19,10 @@ export async function verifyFocusFeedback(page, base) {
   ` })
   const more = 'button[aria-label="更多操作"]'
   const menu = 'dialog[aria-label="物品操作"]'
-  const tabRing = `document.activeElement.matches('button:focus-visible') &&
+  const visibleRing = `document.activeElement.matches(':focus-visible') &&
     getComputedStyle(document.activeElement).outlineStyle === 'solid' &&
     parseFloat(getComputedStyle(document.activeElement).outlineWidth) >= 2`
+  const tabRing = `document.activeElement.matches('button') && ${visibleRing}`
   const quiet = `getComputedStyle(document.activeElement).outlineStyle === 'none'`
   const tap = async selector => {
     await page.touchStart(selector)
@@ -123,6 +124,19 @@ export async function verifyFocusFeedback(page, base) {
         }
         await page.key('Tab', 9)
         await page.check(label + ' • keyboard takes over immediately', tabRing)
+        if (index === 4) {
+          await page.key('Tab', 9)
+          const checkbox = `document.activeElement.matches('[data-detail-section] input[type=checkbox]')`
+          await page.check(theme + ' • layout checkboxes keep visible keyboard focus', checkbox + ' && ' + visibleRing)
+          const checked = await page.ev('document.activeElement.checked')
+          await page.key(' ', 32)
+          await page.check(theme + ' • Space toggles the section and circular check together', `
+            ${checkbox} && document.activeElement.checked !== ${checked} &&
+            getComputedStyle(document.activeElement).borderRadius === '50%' &&
+            (getComputedStyle(document.activeElement.nextElementSibling).display !== 'none') === document.activeElement.checked`)
+          await page.key(' ', 32)
+          await page.check(theme + ' • Space can restore the section in place', `${checkbox} && document.activeElement.checked === ${checked}`)
+        }
         await page.escape()
       }
       await page.until(`!document.querySelector('${sheet}')`)

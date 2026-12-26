@@ -44,7 +44,7 @@ function RootCategoryBlock({
     <section className="overflow-hidden rounded-surface border border-line bg-surface shadow-card">
       <div className="flex items-center">
         <Link to={'/categories/' + category.id}
-          className="flex min-h-[76px] min-w-0 flex-1 items-center gap-3 px-3.5 py-3 transition-colors press:bg-surface-sunken focus-visible:outline-offset-[-4px]">
+          className="category-heading relative isolate flex min-h-[76px] min-w-0 flex-1 items-center gap-3 rounded-surface px-3.5 py-3 focus-visible:outline-offset-[-4px]">
           <CategoryIconTile category={category} size={44} />
           <div className="min-w-0 flex-1">
             <p className="text-item text-ink-primary [overflow-wrap:anywhere]">{category.name}</p>

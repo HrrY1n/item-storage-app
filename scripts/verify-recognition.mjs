@@ -145,6 +145,14 @@ try {
       && !document.querySelector('[data-ai-field="note"] input').checked
       && document.querySelector('[data-ai-field="priceText"] input').checked;
   })()`)
+  await page.check('Selection uses named native checkboxes with large labels and matching marks', `(() => {
+    const boxes = [...document.querySelectorAll('[data-ai-field] input[type="checkbox"]')]
+    return boxes.length >= 3 && boxes.every(box => {
+      const r = box.labels[0].getBoundingClientRect()
+      return r.width >= 44 && r.height >= 44 && box.ariaLabel.startsWith('填入') &&
+        getComputedStyle(box).borderRadius === '50%' && (getComputedStyle(box.nextElementSibling).display !== 'none') === box.checked
+    })
+  })()`)
   await page.shot('01-candidate-selection')
   await page.click('dialog button', '填入表单')
   await page.until(`!document.querySelector('dialog[aria-label="AI 辅助录入"]')`)
@@ -291,6 +299,17 @@ try {
   await page.until(`document.querySelector('dialog [role="alert"]')?.textContent.includes('选区仍然过长')`)
   await page.check('An overlong region has a visible error and can be corrected without uploading', `!!document.querySelector('section[aria-label="裁剪识别区域"]') && !document.querySelector('img[alt="待识别图片预览"]')`)
   await page.ev(`(()=>{for(const [label,value] of [['裁剪下边界','60'],['裁剪上边界','40']]){const input=document.querySelector('input[aria-label="'+label+'"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}))}})()`)
+  await page.check('Crop guides follow the two percentages without framing the sides', `(() => {
+    const selection = document.querySelector('.crop-selection')
+    const photo = document.querySelector('img[alt="裁剪区域预览"]').getBoundingClientRect()
+    const region = selection.getBoundingClientRect()
+    return photo.height > 0 && Math.abs(region.top - photo.top - photo.height * .4) < 1 &&
+      Math.abs(region.bottom - photo.top - photo.height * .6) < 1 &&
+      getComputedStyle(selection).borderWidth === '0px' &&
+      ['::before','::after'].every(pseudo => parseFloat(getComputedStyle(selection, pseudo).height) > 0) &&
+      document.querySelector('[aria-label="裁剪上边界"]').ariaValueText === '40%' &&
+      document.querySelector('[aria-label="裁剪下边界"]').ariaValueText === '60%'
+  })()`)
   await page.shot('05-local-crop')
   await page.click('[data-ai-actions] button', '使用此区域')
   await page.until(`!!document.querySelector('img[alt="待识别图片 2 预览"]') && !document.querySelector('dialog [role="status"]')`)

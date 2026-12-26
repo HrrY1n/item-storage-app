@@ -302,6 +302,9 @@ export default function ItemsListPage() {
 
   const words = PAGE_WORDS[status]
   const allCategories = categories.filter((c) => c.parentId === null)
+  const categoryName = allCategories.find(category => category.id === categoryId)?.name
+  // 搜索栏可容纳五个汉字。更长的自定义名称放在已有的结果提示中，允许换行。
+  const longCategory = categoryName && Array.from(categoryName).length > 5
   const filtered = query.trim() !== '' || categoryId !== null || (status === 'disposed' && disposition !== 'all')
 
   return (
@@ -355,10 +358,11 @@ export default function ItemsListPage() {
           event.currentTarget.querySelector<HTMLInputElement>('input[type="search"]')?.blur()
         }}>
           <SearchField value={query} onChange={value => { layout.capture(); setQuery(value) }} placeholder="搜索物品">
-            <button type="button" aria-label="分类筛选" aria-description="打开分类和卡片大小选项" title="分类与卡片大小" value={categoryId ?? ''} aria-expanded={filterExpanded} aria-controls="item-category-filters"
-              onClick={() => setFilterExpanded(value => !value)} className="search-tool max-w-[88px] gap-1 px-2 text-caption">
+            <button type="button" aria-label="分类筛选" aria-description={`当前为${categoryName ?? '全部分类'}，打开分类和卡片大小选项`}
+              title={categoryName ?? '分类与卡片大小'} value={categoryId ?? ''} aria-expanded={filterExpanded} aria-controls="item-category-filters"
+              onClick={() => setFilterExpanded(value => !value)} className="search-tool category-filter shrink-0 gap-1 whitespace-nowrap px-1.5 text-caption">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden><path d="M4 7h16M7 12h10M10 17h4" /></svg>
-              <span className="truncate">{allCategories.find(category => category.id === categoryId)?.name ?? '全部'}</span>
+              <span>{longCategory ? '已筛选' : categoryName ?? '全部'}</span>
             </button>
             <button
               type="button"
@@ -412,7 +416,8 @@ export default function ItemsListPage() {
       <div className="collection-results mt-4" data-grid={view === 'grid'} {...(view === 'grid' ? pinch : {})}>
         {filtered && (
           <div className="mb-2 flex min-h-11 items-center justify-between gap-3 text-secondary">
-            <p role="status" className="text-ink-secondary">
+            <p role="status" className="min-w-0 text-ink-secondary [overflow-wrap:anywhere]">
+              {longCategory && <span className="text-ink-primary">{categoryName} · </span>}
               {visible.length === 0 ? '没有匹配的物品' : <>找到 <span className="num">{visible.length}</span> 件物品</>}
             </p>
             <button type="button" onClick={() => { layout.capture(); setQuery(''); setCategoryId(null); setDisposition('all') }}

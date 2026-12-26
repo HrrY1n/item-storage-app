@@ -1,0 +1,24 @@
+/* 边界线居中对齐原图的百分比位置，避免边框厚度挤占窄选区。 */
+.crop-preview .crop-shade,
+.crop-preview .crop-selection {
+  position: absolute;
+  inset-inline: 0;
+  pointer-events: none;
+}
+.crop-shade { background: rgb(0 0 0 / 48%); }
+.crop-selection::before,
+.crop-selection::after {
+  content: '';
+  position: absolute;
+  inset-inline: -2px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--choice-mark);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 85%), 0 1px 3px rgb(0 0 0 / 25%);
+  transform: translateY(-50%);
+}
+.crop-selection::before { top: 0; }
+.crop-selection::after { top: 100%; }
+@media (forced-colors: active) {
+  .crop-selection::before, .crop-selection::after { background: Highlight; outline: 1px solid Canvas; }
+}

@@ -14,6 +14,7 @@ Do not launch Edge without an explicit project-local `--user-data-dir`. Do not u
 
 ## Engineering entrypoint
 
+- 手机界面以 iPhone SE 第三代（375 × 667）和 iPhone 17 Pro（402 × 874）为设计与验收基准。平板和电脑沿用现有响应式布局，保留基础兼容和已有回归检查，无需单独设计。
 - Read [`docs/architecture.md`](docs/architecture.md) before changing persistence, backup, or sync boundaries.
 - `npm run typecheck`, `npm test`, and `npm run build` are the minimum pre-commit checks.
 - Local business writes stay local-first; do not clear IndexedDB or the sync outbox to make a test pass.

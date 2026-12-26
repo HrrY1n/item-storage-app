@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { verifiedCdp } from './test-edge.mjs'
 import { verifyFocusFeedback } from './focus-cases.mjs'
+import { verifyManagement } from './management-cases.mjs'
 
 const CDP = `http://127.0.0.1:${process.env.EDGE_TEST_PORT ?? '9222'}`
 const BASE = process.env.DEV_BASE ?? 'http://127.0.0.1:5173'
@@ -751,6 +752,7 @@ try {
   await sleep(260)
   await page.shot('08-search-filter-motion')
   await verifyFocusFeedback(page, BASE)
+  await verifyManagement(page, BASE)
   assert.deepEqual(errors, [], 'No runtime exceptions')
   console.log(`PASS ${results.length} interaction checks; no runtime exceptions`)
 } catch (error) {

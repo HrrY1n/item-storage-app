@@ -1,10 +1,12 @@
-import { useState } from 'react'
-import type { Tag } from '../types'
+import { useMemo, useRef, useState } from 'react'
 import { useItemTagLinks, useItems, useTags } from '../features/data/hooks'
 import { tagRepository } from '../db/repositories/tagRepository'
 import PageHeader from '../components/PageHeader'
+import DetailMenu, { DetailMenuItem, MoreIcon } from '../components/DetailMenu'
 import ConfirmDialog, { FormDialog } from '../components/Dialogs'
 import { useToast } from '../components/Toast'
+
+type TagAction = { tagId: string; kind: 'menu' | 'rename' | 'merge' | 'delete' }
 
 export default function TagManagePage() {
   const tags = useTags()
@@ -13,18 +15,26 @@ export default function TagManagePage() {
   const { toast, show } = useToast()
 
   const [newName, setNewName] = useState('')
-  const [renaming, setRenaming] = useState<Tag | null>(null)
+  const menuButton = useRef<HTMLButtonElement>(null)
+  const [action, setAction] = useState<TagAction | null>(null)
   const [renameValue, setRenameValue] = useState('')
-  const [merging, setMerging] = useState<Tag | null>(null)
   const [mergeTargetId, setMergeTargetId] = useState<string | null>(null)
-  const [deleting, setDeleting] = useState<Tag | null>(null)
   const [busy, setBusy] = useState(false)
+
+  const counts = useMemo(() => {
+    const result = new Map<string, number>()
+    if (!items || !links) return result
+    const active = new Set(items.map(item => item.id))
+    for (const { itemId, tagId } of links) {
+      if (active.has(itemId)) result.set(tagId, (result.get(tagId) ?? 0) + 1)
+    }
+    return result
+  }, [items, links])
 
   if (!tags || !links || !items) return null
 
-  const activeItemIds = new Set(items.map((i) => i.id))
-  const countOf = (tagId: string) =>
-    links.filter((l) => l.tagId === tagId && activeItemIds.has(l.itemId)).length
+  const target = action && tags.find(tag => tag.id === action.tagId)
+  const closeAction = () => setAction(null)
 
   const run = async (fn: () => Promise<unknown>, okMessage: string) => {
     if (busy) return
@@ -49,28 +59,24 @@ export default function TagManagePage() {
   }
 
   const handleRename = () => {
-    if (!renaming || !renameValue.trim()) return
-    const target = renaming
+    if (!target || !renameValue.trim()) return
     void run(async () => {
       await tagRepository.rename(target.id, renameValue)
-      setRenaming(null)
+      closeAction()
     }, '已重命名')
   }
 
   const handleMerge = () => {
-    if (!merging || !mergeTargetId) return
-    const source = merging
+    if (!target || !mergeTargetId) return
     void run(async () => {
-      await tagRepository.merge(source.id, mergeTargetId)
-      setMerging(null)
-      setMergeTargetId(null)
-    }, `已合并到目标标签`)
+      await tagRepository.merge(target.id, mergeTargetId)
+      closeAction()
+    }, '已合并到目标标签')
   }
 
   const handleDelete = () => {
-    if (!deleting) return
-    const target = deleting
-    setDeleting(null)
+    if (!target) return
+    closeAction()
     void run(() => tagRepository.delete(target.id), `已删除 #${target.name}`)
   }
 
@@ -84,12 +90,12 @@ export default function TagManagePage() {
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                 e.preventDefault()
                 handleCreate()
               }
             }}
-            placeholder="新增标签，如：冬季"
+            aria-label="新增标签" placeholder="新增标签，如：冬季"
             className="field-control h-12 min-w-0 flex-1 rounded-control bg-surface px-4 text-[16px] text-ink-primary shadow-card outline-none transition-colors placeholder:text-ink-faint"
           />
           <button
@@ -113,39 +119,20 @@ export default function TagManagePage() {
         {tags.length === 0 ? (
           <p className="mt-8 text-center text-secondary text-ink-tertiary">还没有标签</p>
         ) : (
-          <div className="divide-y divide-line-inner overflow-hidden rounded-surface border border-line bg-surface shadow-card">
-            {tags.map((tag) => (
-              <div key={tag.id} className="flex min-h-[52px] items-center gap-2 px-4">
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-body text-ink-primary">#{tag.name}</span>
-                </span>
-                <span className="shrink-0 text-caption text-ink-tertiary">{countOf(tag.id)} 件</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRenaming(tag)
-                    setRenameValue(tag.name)
-                  }}
-                  className="flex min-h-[36px] items-center px-2 text-secondary text-ink-tertiary transition-opacity press:opacity-50"
-                >
-                  重命名
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMerging(tag)
-                    setMergeTargetId(null)
-                  }}
-                  className="flex min-h-[36px] items-center px-2 text-secondary text-ink-tertiary transition-opacity press:opacity-50"
-                >
-                  合并
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDeleting(tag)}
-                  className="flex min-h-[36px] items-center px-2 text-secondary text-danger transition-opacity press:opacity-50"
-                >
-                  删除
+          <div className="mt-3 divide-y divide-line-inner overflow-hidden rounded-surface border border-line bg-surface shadow-card">
+            {tags.map(tag => (
+              <div key={tag.id} className="flex min-h-[54px] items-center gap-2 pl-4 pr-2">
+                <span className="min-w-0 flex-1 py-3 text-body text-ink-primary [overflow-wrap:anywhere]">#{tag.name}</span>
+                <span className="num shrink-0 text-caption text-ink-tertiary">{counts.get(tag.id) ?? 0} 件</span>
+                <button type="button" aria-label={`更多操作，标签 #${tag.name}`} aria-haspopup="dialog"
+                  aria-expanded={action?.kind === 'menu' && action.tagId === tag.id}
+                  className="press-icon grid h-11 w-11 shrink-0 place-items-center text-ink-secondary"
+                  onClick={event => {
+                    menuButton.current = event.currentTarget
+                    menuButton.current.focus({ preventScroll: true })
+                    setAction({ tagId: tag.id, kind: 'menu' })
+                  }}>
+                  <MoreIcon />
                 </button>
               </div>
             ))}
@@ -153,70 +140,84 @@ export default function TagManagePage() {
         )}
       </div>
 
-      {/* 重命名 */}
-      <FormDialog open={renaming !== null} title={`重命名 #${renaming?.name}`} onClose={() => setRenaming(null)}>
-        <input
-          value={renameValue}
-          onChange={(e) => setRenameValue(e.target.value)}
-          data-modal-autofocus
-          placeholder="新名称"
-          className="field-control h-12 w-full rounded-control bg-surface px-4 text-[16px] text-ink-primary outline-none transition-colors placeholder:text-ink-faint"
+      {target && <>
+        <DetailMenu open={action?.kind === 'menu'} anchor={menuButton} besideRow label={`标签操作 #${target.name}`} onClose={closeAction}>
+          <DetailMenuItem icon="edit" onClick={() => {
+            setRenameValue(target.name)
+            setAction({ tagId: target.id, kind: 'rename' })
+          }}>重命名</DetailMenuItem>
+          <DetailMenuItem icon="merge" disabled={tags.length === 1} onClick={() => {
+            setMergeTargetId(null)
+            setAction({ tagId: target.id, kind: 'merge' })
+          }}>合并</DetailMenuItem>
+          <DetailMenuItem icon="delete" className="detail-menu-group text-danger"
+            onClick={() => setAction({ tagId: target.id, kind: 'delete' })}>删除</DetailMenuItem>
+        </DetailMenu>
+
+        <FormDialog open={action?.kind === 'rename'} title={`重命名 #${target.name}`} onClose={closeAction}>
+          <input
+            value={renameValue}
+            onChange={(e) => setRenameValue(e.target.value)}
+            data-modal-autofocus
+            aria-label="标签新名称" placeholder="新名称"
+            className="field-control h-12 w-full rounded-control bg-surface px-4 text-[16px] text-ink-primary outline-none transition-colors placeholder:text-ink-faint"
+          />
+          <button
+            type="button"
+            onClick={handleRename}
+            disabled={!renameValue.trim() || busy}
+            className={`mt-4 flex h-12 w-full items-center justify-center rounded-control text-secondary font-medium transition-colors ${
+              renameValue.trim() && !busy ? 'press-solid bg-ink-solid text-ink-inverse' : 'bg-surface-sunken text-ink-faint'
+            }`}
+          >
+            保存
+          </button>
+        </FormDialog>
+
+        {/* 合并 */}
+        <FormDialog open={action?.kind === 'merge'} title={`把 #${target.name} 合并到…`} onClose={closeAction}>
+          <div className="max-h-[240px] choice-list overflow-y-auto rounded-control border border-line">
+            {tags
+              .filter((t) => t.id !== target.id)
+              .map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setMergeTargetId(t.id)}
+                  aria-pressed={mergeTargetId === t.id}
+                  className="choice-chip choice-tick flex min-h-11 w-full items-center rounded-control text-left text-body"
+                >
+                  <span className="min-w-0 py-2">#{t.name}</span>
+                  <span className="ml-2 shrink-0 text-caption text-ink-tertiary">
+                    {counts.get(t.id) ?? 0} 件
+                  </span>
+                </button>
+              ))}
+          </div>
+          <button
+            type="button"
+            onClick={handleMerge}
+            disabled={!tags.some(tag => tag.id === mergeTargetId) || busy}
+            className={`mt-4 flex h-12 w-full items-center justify-center rounded-control text-secondary font-medium transition-colors ${
+              mergeTargetId && !busy ? 'press-solid bg-ink-solid text-ink-inverse' : 'bg-surface-sunken text-ink-faint'
+            }`}
+          >
+            合并（源标签将被删除）
+          </button>
+        </FormDialog>
+
+        {/* 删除确认 */}
+        <ConfirmDialog
+          open={action?.kind === 'delete'}
+          title={`删除标签 #${target.name}？`}
+          message={`将同时从 ${counts.get(target.id) ?? 0} 件物品上移除该标签。`}
+          confirmLabel="删除"
+          cancelLabel="取消"
+          danger
+          onConfirm={handleDelete}
+          onCancel={closeAction}
         />
-        <button
-          type="button"
-          onClick={handleRename}
-          disabled={!renameValue.trim() || busy}
-          className={`mt-4 flex h-12 w-full items-center justify-center rounded-control text-secondary font-medium transition-colors ${
-            renameValue.trim() && !busy ? 'press-solid bg-ink-solid text-ink-inverse' : 'bg-surface-sunken text-ink-faint'
-          }`}
-        >
-          保存
-        </button>
-      </FormDialog>
-
-      {/* 合并 */}
-      <FormDialog open={merging !== null} title={`把 #${merging?.name} 合并到…`} onClose={() => setMerging(null)}>
-        <div className="max-h-[240px] choice-list overflow-y-auto rounded-control border border-line">
-          {tags
-            .filter((t) => t.id !== merging?.id)
-            .map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setMergeTargetId(t.id)}
-                aria-pressed={mergeTargetId === t.id}
-                className="choice-chip choice-tick flex min-h-11 w-full items-center rounded-control text-left text-body"
-              >
-                #{t.name}
-                <span className="ml-2 shrink-0 text-caption text-ink-tertiary">
-                  {countOf(t.id)} 件
-                </span>
-              </button>
-            ))}
-        </div>
-        <button
-          type="button"
-          onClick={handleMerge}
-          disabled={!mergeTargetId || busy}
-          className={`mt-4 flex h-12 w-full items-center justify-center rounded-control text-secondary font-medium transition-colors ${
-            mergeTargetId && !busy ? 'press-solid bg-ink-solid text-ink-inverse' : 'bg-surface-sunken text-ink-faint'
-          }`}
-        >
-          合并（源标签将被删除）
-        </button>
-      </FormDialog>
-
-      {/* 删除确认 */}
-      <ConfirmDialog
-        open={deleting !== null}
-        title={`删除标签 #${deleting?.name}？`}
-        message={`将同时从 ${deleting ? countOf(deleting.id) : 0} 件物品上移除该标签。`}
-        confirmLabel="删除"
-        cancelLabel="取消"
-        danger
-        onConfirm={handleDelete}
-        onCancel={() => setDeleting(null)}
-      />
+      </>}
       {toast}
     </div>
   )

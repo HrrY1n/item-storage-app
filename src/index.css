@@ -360,6 +360,20 @@
 .category-options { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 8px; }
 @media (max-width: 355px) { .category-options { grid-template-columns: repeat(3, minmax(0,1fr)); } }
 .category-option { border-radius: 18px; overflow-wrap: anywhere; }
+/* 高亮向内收，整块标题仍可点按，右侧展开按钮独立响应。 */
+.category-heading::before {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 14px;
+  transition: background-color 140ms ease-out;
+}
+.category-heading:is(:active, [data-contact])::before {
+  background-color: var(--press-fill);
+  transition-duration: 55ms;
+}
 .category-option .selection-mark {
   position: absolute;
   top: 6px;
@@ -371,6 +385,19 @@
   background: var(--choice-mark);
 }
 .choice-chip[aria-pressed='false'] .selection-mark { visibility: hidden; }
+.selection-check input { width: 22px; height: 22px; }
+.selection-check svg { display: none; }
+@media (forced-colors: none) {
+  .selection-check input {
+    appearance: none;
+    border: 1.5px solid var(--color-ink-tertiary);
+    border-radius: 50%;
+    transition: background-color 120ms ease-out, border-color 120ms ease-out;
+  }
+  .selection-check input:checked { background: var(--color-accent); border-color: var(--color-accent); }
+  .selection-check input:checked + svg { display: block; color: var(--color-ink-inverse); }
+  .selection-check input:disabled:not(:checked) { border-color: var(--color-line-strong); background: var(--color-surface-sunken); }
+}
 .dialog-scrim.confirm-scrim { background: color-mix(in srgb, var(--color-overlay) 85%, transparent); }
 @media (prefers-reduced-transparency: no-preference) {
   .dialog-scrim.confirm-scrim { -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); }
@@ -568,7 +595,10 @@
 :is(.collection-header, .view-switch) [role='radio'][aria-checked='true'] { color: var(--color-ink-primary); font-weight: 600; }
 .collection-header [role='radio'] .num { display: none; }
 .collection-toolbar .field-shell > label { padding-inline-start: 12px; }
-.search-tools { display: flex; align-items: center; gap: 2px; margin-right: 4px; max-width: 184px; overflow: hidden; flex-shrink: 0; }
+.search-tools { display: flex; align-items: center; gap: 2px; margin-right: 4px; max-width: calc(124px + 3.75rem); overflow: hidden; flex-shrink: 0; }
+@media (max-width: 359px) {
+  .category-filter:not([value='']) svg { display: none; }
+}
 .search-control[data-focused='true'] .search-tools { max-width: 0; opacity: 0; }
 .search-tool { display: flex; align-items: center; justify-content: center; min-width: 44px; height: 44px; color: var(--color-ink-secondary); }
 .search-tool[aria-expanded='true'], .search-tool[value]:not([value='']) { color: var(--color-accent); }
@@ -577,6 +607,12 @@
 .search-control label:focus-within > svg { color: var(--color-accent); }
 .search-control .field-shell:not(:focus-within):has(label:active) { background: var(--field-active); }
 .search-tool, .segmented-control [role='radio'] { border-radius: 999px; transition: background-color 120ms ease, color 140ms ease; }
+/* 紧凑的分段控件仅向上下扩展点按区，保持滑块尺寸和相邻选项的分界。 */
+.segmented-control [role='radio']::after {
+  content: '';
+  position: absolute;
+  inset: min(0px, 50% - 22px) 0;
+}
 .search-tool:is(:active, [data-contact]), .segmented-control [role='radio']:enabled:is(:active, [data-contact]) {
   background-color: var(--color-line);
   transition-duration: 45ms;

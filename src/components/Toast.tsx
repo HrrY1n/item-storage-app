@@ -25,11 +25,14 @@ export function useToast() {
 
   const toast = message ? (
     <div
-      className="fixed left-1/2 z-30 -translate-x-1/2"
-      style={{ bottom: 'calc(92px + env(safe-area-inset-bottom))' }}
+      className="pointer-events-none fixed left-1/2 z-30 w-max -translate-x-1/2"
+      style={{
+        bottom: 'calc(92px + env(safe-area-inset-bottom))',
+        maxWidth: 'min(24rem, 100% - 2 * max(20px, env(safe-area-inset-left), env(safe-area-inset-right)))',
+      }}
       role="status"
     >
-      <div className="animate-pop-in rounded-pill bg-ink-solid px-5 py-2.5 text-secondary text-ink-inverse shadow-sheet">{message}</div>
+      <div className="animate-pop-in rounded-[22px] bg-ink-solid px-5 py-2.5 text-center text-secondary text-ink-inverse shadow-sheet [overflow-wrap:anywhere]">{message}</div>
     </div>
   ) : null
 

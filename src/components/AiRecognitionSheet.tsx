@@ -9,6 +9,8 @@ import { categoryPath } from '../domain/categoryTree'
 import { getIconPath } from '../data/icons'
 import DateField from './DateField'
 import ModalSheet from './ModalSheet'
+import SelectionCheck from './SelectionCheck'
+import './recognitionCrop.css'
 
 type SelectedImage = { id: number; file: File; image: string; original: string; width: number; height: number; cropped: boolean }
 
@@ -207,19 +209,19 @@ export default function AiRecognitionSheet({ open, onClose, categories, current,
         <h3 ref={cropHeading} tabIndex={-1} className="text-item text-ink-primary outline-none">裁剪识别区域 · 第 {images.findIndex(image => image.id === source.id) + 1} 张</h3>
         <p className="mt-1 text-caption leading-relaxed text-ink-tertiary">移动上下边界，保留需要识别的商品区域。裁剪在本机完成，确认前不会上传。</p>
         <div className="mt-3 flex items-center gap-5">
-          <div className="relative shrink-0">
-            <img src={source.original} alt="裁剪区域预览" className="max-h-40 max-w-24 object-contain" />
-            <div className="pointer-events-none absolute inset-x-0 top-0 bg-overlay" style={{ height: `${crop.top}%` }} />
-            <div className="pointer-events-none absolute inset-x-0 border-2 border-accent" style={{ top: `${crop.top}%`, bottom: `${100 - crop.bottom}%` }} />
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-overlay" style={{ height: `${100 - crop.bottom}%` }} />
+          <div className="crop-preview relative shrink-0">
+            <img src={source.original} alt="裁剪区域预览" className="block max-h-40 max-w-24 object-contain" />
+            <div aria-hidden="true" className="crop-shade top-0" style={{ height: `${crop.top}%` }} />
+            <div aria-hidden="true" className="crop-shade bottom-0" style={{ height: `${100 - crop.bottom}%` }} />
+            <div aria-hidden="true" className="crop-selection" style={{ top: `${crop.top}%`, bottom: `${100 - crop.bottom}%` }} />
           </div>
           <div className="min-w-0 flex-1">
             <label className="block text-caption text-ink-secondary">上边界 {crop.top}%
-              <input aria-label="裁剪上边界" type="range" min="0" max="99" value={crop.top} disabled={!!busy} className="block h-11 w-full accent-current"
+              <input aria-label="裁剪上边界" aria-valuetext={`${crop.top}%`} type="range" min="0" max="99" value={crop.top} disabled={!!busy} className="block h-11 w-full rounded-control accent-accent"
                 onChange={event => setCrop(value => ({ ...value, top: Math.min(Number(event.target.value), value.bottom - 1) }))} />
             </label>
             <label className="block text-caption text-ink-secondary">下边界 {crop.bottom}%
-              <input aria-label="裁剪下边界" type="range" min="1" max="100" value={crop.bottom} disabled={!!busy} className="block h-11 w-full accent-current"
+              <input aria-label="裁剪下边界" aria-valuetext={`${crop.bottom}%`} type="range" min="1" max="100" value={crop.bottom} disabled={!!busy} className="block h-11 w-full rounded-control accent-accent"
                 onChange={event => setCrop(value => ({ ...value, bottom: Math.max(Number(event.target.value), value.top + 1) }))} />
             </label>
           </div>
@@ -247,8 +249,8 @@ export default function AiRecognitionSheet({ open, onClose, categories, current,
           {fields.map(field => {
             const unmatched = field === 'categoryName' && candidate.categoryName && !matchedCategory
             return <div key={field} data-ai-field={field} className="flex items-start gap-3 py-3 text-secondary text-ink-primary">
-              <label className="flex min-h-11 min-w-11 items-center justify-center" aria-label={`填入${RECOGNITION_LABELS[field]}`}>
-                <input type="checkbox" checked={selected.includes(field)} disabled={!candidate[field] || !!unmatched} className="h-5 w-5 accent-current"
+              <label className="flex min-h-11 min-w-11 items-center justify-center">
+                <SelectionCheck aria-label={`填入${RECOGNITION_LABELS[field]}`} checked={selected.includes(field)} disabled={!candidate[field] || !!unmatched}
                   onChange={event => setSelected(values => event.target.checked ? [...values, field] : values.filter(value => value !== field))} />
               </label>
               <div className="min-w-0 flex-1">

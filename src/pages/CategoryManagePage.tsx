@@ -5,6 +5,7 @@ import { useCategories, useItems } from '../features/data/hooks'
 import { computeCategoryCounts } from '../features/data/viewModels'
 import { categoryRepository } from '../db/repositories/categoryRepository'
 import PageHeader from '../components/PageHeader'
+import ReorderButtons from '../components/ReorderButtons'
 import ConfirmDialog, { FormDialog } from '../components/Dialogs'
 import { useToast } from '../components/Toast'
 
@@ -92,49 +93,27 @@ export default function CategoryManagePage() {
   }
 
   const renderNode = ({ category: c, depth }: FlatNode, siblings: FlatNode[], index: number) => (
-    <div key={c.id} className="flex min-h-[60px] items-center gap-1.5 px-2" style={{ paddingLeft: 8 + Math.min(depth, 3) * 14 }}>
-      {/* 排序：每个方向 ≥28px 高，保证可点按 */}
-      <div className="flex w-7 flex-col items-center">
-        <button
-          type="button"
-          aria-label="上移"
-          disabled={index === 0}
-          onClick={() => void handleReorder(c.id, 'up')}
-          className={`press-icon flex h-7 w-7 items-center justify-center transition-colors ${
-            index === 0 ? 'text-ink-faint' : 'text-ink-tertiary press:text-ink-primary'
-          }`}
-        >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 15 6-6 6 6" /></svg>
-        </button>
-        <button
-          type="button"
-          aria-label="下移"
-          disabled={index === siblings.length - 1}
-          onClick={() => void handleReorder(c.id, 'down')}
-          className={`press-icon flex h-7 w-7 items-center justify-center transition-colors ${
-            index === siblings.length - 1 ? 'text-ink-faint' : 'text-ink-tertiary press:text-ink-primary'
-          }`}
-        >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
-        </button>
-      </div>
+    <div className="flex min-h-[60px] items-center gap-[4px] pr-1" style={{ paddingLeft: 14 + Math.min(depth, 3) * 14 }}>
       {/* 名称与数量 */}
       <div className="min-w-0 flex-1 py-2">
         <p className="text-secondary font-medium text-ink-primary [overflow-wrap:anywhere]">{c.name}</p>
         <p className="num mt-0.5 text-caption text-ink-tertiary">{counts.get(c.id) ?? 0} 件</p>
       </div>
-      {/* 操作 */}
+      <ReorderButtons name={c.name} index={index} count={siblings.length}
+        onMove={direction => void handleReorder(c.id, direction)} />
       <button
         type="button"
+        aria-label={'编辑' + c.name}
         onClick={() => setEditor({ mode: 'edit', category: c, name: c.name, parentId: c.parentId })}
-        className="press-text flex min-h-11 min-w-11 shrink-0 items-center justify-center text-caption text-ink-secondary"
+        className="press-text flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center text-caption text-ink-secondary"
       >
         编辑
       </button>
       <button
         type="button"
+        aria-label={'删除' + c.name}
         onClick={() => setDeleting(c)}
-        className="press-text flex min-h-11 min-w-11 shrink-0 items-center justify-center text-caption text-ink-tertiary press:text-danger sm:hover:text-danger"
+        className="press-text flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center text-caption text-ink-tertiary press:text-danger sm:hover:text-danger"
       >
         删除
       </button>
@@ -154,7 +133,7 @@ export default function CategoryManagePage() {
   return (
     <div>
       <PageHeader title="分类管理" />
-      <div className="px-5 pt-4">
+      <div className="px-4 pt-4 max-[359px]:px-3">
         <p className="mb-3 text-caption leading-relaxed text-ink-tertiary">
           含子分类或物品的分类不可删除；移动时不能选择自身或其子分类作为父级。
         </p>
@@ -166,7 +145,7 @@ export default function CategoryManagePage() {
         <button
           type="button"
           onClick={() => setEditor({ mode: 'create', name: '', parentId: null })}
-          className="flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-card border border-dashed border-line-strong text-secondary text-ink-tertiary transition-colors press:bg-surface-sunken"
+          className="mt-3 flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-card border border-dashed border-line-strong text-secondary text-ink-tertiary transition-colors press:bg-surface-sunken"
         >
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
             <path d="M12 5v14M5 12h14" />

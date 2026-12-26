@@ -41,7 +41,7 @@ export default function ConfirmDialog({
   return (
     <Overlay label={title} onClose={onCancel}>
       <div className="animate-pop-in relative max-h-full w-full max-w-[312px] overflow-y-auto rounded-sheet border border-line bg-surface-raised px-5 pb-5 pt-6 shadow-sheet">
-        <h2 tabIndex={-1} data-modal-autofocus className="text-center text-section text-ink-primary outline-none">{title}</h2>
+        <h2 tabIndex={-1} data-modal-autofocus className="text-center text-section text-ink-primary outline-none [overflow-wrap:anywhere]">{title}</h2>
         {message && (
           <p className="mt-2.5 whitespace-pre-line text-center text-secondary leading-relaxed text-ink-tertiary">
             {message}
@@ -122,7 +122,7 @@ export function FormDialog({
       <div className="animate-sheet-up relative max-h-[calc(100%-max(12px,env(safe-area-inset-top)))] w-full max-w-[380px] overflow-y-auto overscroll-contain rounded-t-sheet border border-line bg-surface-raised p-6 pb-[calc(24px+env(safe-area-inset-bottom))] shadow-sheet sm:rounded-sheet sm:pb-6">
         {/* 抓取把手：暗示这是一个可关闭的浮层 */}
         <div className="mx-auto mb-4 h-1 w-9 rounded-pill bg-line-strong" />
-        <p className="mb-4 text-item text-ink-primary">{title}</p>
+        <h2 className="mb-4 text-item text-ink-primary [overflow-wrap:anywhere]">{title}</h2>
         {children}
       </div>
     </div>

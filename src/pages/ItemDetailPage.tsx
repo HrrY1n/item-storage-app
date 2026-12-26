@@ -6,7 +6,7 @@ import { useHeaderCollapse } from '../features/ui/useHeaderCollapse'
 import { useCategories, useItem, useItemTagLinks, usePresetAssetMap, useTags } from '../features/data/hooks'
 import { itemRepository } from '../db/repositories/itemRepository'
 import { CURRENCY_SYMBOLS } from '../domain/currency'
-import DetailMenu, { DetailMenuItem } from '../components/DetailMenu'
+import DetailMenu, { DetailMenuItem, MoreIcon } from '../components/DetailMenu'
 import { categoryPath } from '../domain/categoryTree'
 import { calculateTotalCostCents, formatCents, formatPurchaseDate, platformLabel, todayString } from '../domain/purchase'
 import { dailyCostOf, DISPOSAL_METHOD_LABELS, effectiveCostCents, isDisposed, isOwned, isWishlist, ownershipDaysOf, statusOf, warrantyInfo, warrantyProgressOf } from '../domain/lifecycle'
@@ -292,7 +292,7 @@ function ItemRecord({ item, categories, tags, tagIds, assetMap, panel, active, e
             onClick={onEdit}>编辑</button>}
         <button type="button" ref={menuButton} aria-label="更多操作" aria-haspopup="dialog" aria-expanded={sheet === 'menu'}
           className="press-icon grid h-11 w-11 place-content-center" onClick={() => setSheet('menu')}>
-          <svg aria-hidden width="21" height="21" viewBox="0 0 24 24" fill="none"><path d="M6.5 12h.1m5.4 0h.1m5.4 0h.1" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round"/></svg>
+          <MoreIcon />
         </button>
       </>} />
     <div className={(panel ? '' : 'animate-fade-rise ')+'px-4 pb-[calc(24px+env(safe-area-inset-bottom))] pt-3 sm:px-7'}>
