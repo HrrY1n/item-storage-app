@@ -1,6 +1,8 @@
 // Requires the project-local Edge launcher on 9222 and Vite on 5173.
 import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
+import { verifiedCdp } from './test-edge.mjs'
+import { verifyFocusFeedback } from './focus-cases.mjs'
 
 const CDP = `http://127.0.0.1:${process.env.EDGE_TEST_PORT ?? '9222'}`
 const BASE = process.env.DEV_BASE ?? 'http://127.0.0.1:5173'
@@ -157,14 +159,19 @@ async function checkMetrics(page, selector, label, amounts) {
   })()`)
 }
 
+assert.match(BASE, /^http:\/\/(127\.0\.0\.1|localhost):\d+$/)
+const version = await verifiedCdp(CDP)
 await mkdir(OUT, { recursive: true })
-const version = await (await fetch(`${CDP}/json/version`)).json()
 const browser = await connect(version.webSocketDebuggerUrl)
 const { browserContextId } = await browser.send('Target.createBrowserContext', { disposeOnDetach: true })
 let page
 try {
   const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank', browserContextId })
-  const target = (await (await fetch(`${CDP}/json/list`)).json()).find(target => target.id === targetId)
+  const response = await fetch(`${CDP}/json/list`, { redirect: 'error', signal: AbortSignal.timeout(3000) })
+  assert(response.ok, 'Local Edge must list the disposable target')
+  const target = (await response.json()).find(target => target.id === targetId)
+  assert(target && new URL(target.webSocketDebuggerUrl).origin === new URL(version.webSocketDebuggerUrl).origin,
+    'The page must belong to the same local Edge endpoint')
   page = await connect(target.webSocketDebuggerUrl)
   await page.send('Page.enable')
   await page.send('Runtime.enable')
@@ -743,6 +750,7 @@ try {
   await page.click('input[aria-label="搜索物品"]')
   await sleep(260)
   await page.shot('08-search-filter-motion')
+  await verifyFocusFeedback(page, BASE)
   assert.deepEqual(errors, [], 'No runtime exceptions')
   console.log(`PASS ${results.length} interaction checks; no runtime exceptions`)
 } catch (error) {

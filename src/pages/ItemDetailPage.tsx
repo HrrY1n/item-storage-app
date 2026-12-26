@@ -41,9 +41,9 @@ function Spec({ label, children }: { label: string; children: ReactNode }) {
   </div>
 }
 
-const menuAction = 'flex min-h-12 w-full items-center justify-between border-b border-line px-2 text-left text-body'
-const headerAction = 'min-h-11 min-w-11 whitespace-nowrap rounded-pill px-2 min-[360px]:px-3.5 text-body font-semibold text-accent active:bg-accent-soft disabled:opacity-40'
-const bottomAction = 'min-h-12 rounded-control border border-line bg-surface px-3 text-secondary font-medium active:opacity-60'
+const menuAction = 'press-row flex min-h-12 w-full items-center justify-between px-2 text-left text-body'
+const headerAction = 'min-h-11 min-w-11 whitespace-nowrap rounded-pill px-2 min-[360px]:px-3.5 text-body font-semibold text-accent press:bg-accent-soft disabled:opacity-40'
+const bottomAction = 'min-h-12 rounded-control border border-line bg-surface px-3 text-secondary font-medium press:opacity-60'
 type Sheet = 'menu' | 'layout' | 'share' | 'qr' | 'delete' | 'disposal' | 'convert' | 'ai' | 'photo' | 'components' | 'retire' | 'restore' | null
 
 function timelineOf(item: Item) {
@@ -210,7 +210,7 @@ function ItemRecord({ item, categories, tags, tagIds, assetMap, panel, active, e
   const hasPhotoCover = icon.startsWith('blob:')
   const categoryName = categoryPath(categories, item.categoryId)
   const categoryRow = categoryName && <Link to={'/categories/'+item.categoryId}
-    className="detail-spec flex min-h-11 items-center gap-2 py-2 active:opacity-60">
+    className="detail-spec flex min-h-11 items-center gap-2 py-2 press:opacity-60">
     <span className="shrink-0 text-secondary text-ink-secondary">分类</span>
     <span className="min-w-0 flex-1 text-right text-body [overflow-wrap:anywhere]">{categoryName}</span>
     <span className="detail-select-chevron" aria-hidden />
@@ -259,9 +259,9 @@ function ItemRecord({ item, categories, tags, tagIds, assetMap, panel, active, e
       </>,
     expenses: draft ? <label className="text-caption text-ink-tertiary">附加花费（{CURRENCY_SYMBOLS[draft.currency]}）<input className={editInput} inputMode="decimal" aria-label="附加花费" placeholder="0.00" value={draft.expenses} onChange={e => patch({ expenses: e.target.value })} /></label>
       : item.additionalCostCents != null && <div className="flex items-center justify-between"><div><p className="text-caption text-ink-tertiary">总计</p><p className="num text-section text-[var(--color-warranty-elapsed)]">{money(item.additionalCostCents)}</p></div>
-        <button className="min-h-11 px-3 text-accent" onClick={() => { pendingSection.current = 'expenses'; onEdit() }}>编辑费用</button></div>,
+        <button className="press-text min-h-11 px-3 text-accent" onClick={() => { pendingSection.current = 'expenses'; onEdit() }}>编辑费用</button></div>,
     photos: !draft && photos.length > 0 && <div className="flex gap-2 overflow-x-auto">{photos.map((id,index) => assetMap.has(id) ? <button key={id} aria-label={'查看照片 '+(index+1)}
-      className="shrink-0" onClick={() => viewPhoto(id)}><img src={assetMap.get(id)} alt={'物品照片 '+(index+1)} className="h-24 w-24 rounded-control object-cover" /></button>
+      className="press-text shrink-0 rounded-control" onClick={() => viewPhoto(id)}><img src={assetMap.get(id)} alt={'物品照片 '+(index+1)} className="h-24 w-24 rounded-control object-cover" /></button>
       : <span key={id} className="grid h-24 w-24 shrink-0 place-content-center rounded-control bg-surface-sunken text-caption text-ink-tertiary">此设备无原图</span>)}</div>,
     disposal: isDisposed(item) && <>
       {item.disposalMethod && <Spec label="方式">{DISPOSAL_METHOD_LABELS[item.disposalMethod]}</Spec>}
@@ -290,8 +290,8 @@ function ItemRecord({ item, categories, tags, tagIds, assetMap, panel, active, e
           onClick={save}>保存</button>
           : <button key="edit" type="button" aria-label="编辑" className={headerAction} disabled={busy}
             onClick={onEdit}>编辑</button>}
-        <button type="button" ref={menuButton} aria-label="更多操作" aria-haspopup="dialog"
-          className="grid h-11 w-11 place-content-center rounded-pill active:bg-surface-sunken" onClick={() => setSheet('menu')}>
+        <button type="button" ref={menuButton} aria-label="更多操作" aria-haspopup="dialog" aria-expanded={sheet === 'menu'}
+          className="press-icon grid h-11 w-11 place-content-center" onClick={() => setSheet('menu')}>
           <svg aria-hidden width="21" height="21" viewBox="0 0 24 24" fill="none"><path d="M6.5 12h.1m5.4 0h.1m5.4 0h.1" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round"/></svg>
         </button>
       </>} />
@@ -308,7 +308,7 @@ function ItemRecord({ item, categories, tags, tagIds, assetMap, panel, active, e
           </ItemMediaEditor> : <section className="detail-summary rounded-sheet border border-line">
             <div className="detail-heading">
               {hasPhotoCover
-                ? <button type="button" aria-label="查看封面大图" className="detail-photo relative rounded-control active:opacity-70" onClick={() => viewPhoto(item.iconAssetId)}>
+                ? <button type="button" aria-label="查看封面大图" className="detail-photo relative rounded-control press:opacity-70" onClick={() => viewPhoto(item.iconAssetId)}>
                     <img src={icon} alt="" className="h-full w-full rounded-control object-contain" />
                     <span className="absolute bottom-1 right-1 grid h-7 w-7 place-content-center rounded-pill bg-surface-raised text-ink-secondary shadow-card">
                       <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -324,7 +324,7 @@ function ItemRecord({ item, categories, tags, tagIds, assetMap, panel, active, e
                 </div>
               </div>
             </div>
-            <button type="button" className="detail-location flex min-h-12 w-full items-center gap-2 border-t border-hero-line py-2 text-left active:opacity-60"
+            <button type="button" className="detail-location flex min-h-12 w-full items-center gap-2 border-t border-hero-line py-2 text-left press:opacity-60"
               onClick={() => { pendingSection.current = 'purchase'; onEdit() }}>
               {!isDisposed(item) && <span className="sr-only">存放位置</span>}
               <ItemLocation className="flex-1" former={isDisposed(item)} value={item.containerPath || '添加位置'} />
@@ -371,18 +371,21 @@ function ItemRecord({ item, categories, tags, tagIds, assetMap, panel, active, e
     </DetailMenu>
     <ModalSheet open={sheet === 'components'} label="添加组件" variant="picker" size="content" onClose={complete}>
       <div className="min-h-0 overflow-y-auto px-5 pb-[calc(18px+env(safe-area-inset-bottom))]">
-        <h2 className="py-2 text-section">添加组件</h2>
+        <h2 tabIndex={-1} data-modal-autofocus className="py-2 text-section outline-none">添加组件</h2>
         {(['purchase','usage','warranty','expenses','photos','tags','note'] as const).map(id => <button key={id} className={menuAction} onClick={() => {
           if (layout.hidden.includes(id)) changeLayout({ ...layout, hidden: layout.hidden.filter(hidden => hidden !== id) })
           pendingSection.current = id
           action(onEdit)
         }}>{detailSections[id]}<span aria-hidden>＋</span></button>)}
-        <button className="min-h-12 w-full text-accent" onClick={complete}>取消</button>
+        <button className="press-text min-h-12 w-full text-accent" onClick={complete}>取消</button>
       </div>
     </ModalSheet>
     <DetailLayoutSheet open={sheet === 'layout'} onClose={complete} value={layout} onChange={changeLayout} />
     {(sheet === 'share' || sheet === 'qr') && <DetailShareSheet mode={sheet} onClose={complete} id={item.id} name={item.name} icon={icon} caption={[categoryName, '×'+quantity].filter(Boolean).join(' · ')} />}
-    {sheet === 'photo' && <ModalSheet open label="物品照片" variant="picker" onClose={complete}><button className="ml-auto min-h-12 px-4 text-accent" onClick={complete}>完成</button><img className="min-h-0 w-full flex-1 object-contain pb-4" src={assetMap.get(selectedPhoto)} alt="物品照片" /></ModalSheet>}
+    {sheet === 'photo' && <ModalSheet open label="物品照片" variant="picker" onClose={complete}>
+      <button type="button" className="sheet-action ml-auto px-5 text-accent" onClick={complete}>完成</button>
+      <img className="min-h-0 w-full flex-1 object-contain pb-4" src={assetMap.get(selectedPhoto)} alt="物品照片" />
+    </ModalSheet>}
     <DisposalSheet open={isOwned(item) && (sheet === 'disposal' || sheet === 'retire')} initialMethod={sheet === 'retire' ? 'retired' : 'sold'} item={item} onSubmit={handleDisposal} onClose={complete} />
     {sheet === 'convert' && isWishlist(item) && <ConvertToOwnedSheet item={item} onSubmit={convert} onClose={complete} />}
     <ConfirmDialog open={sheet === 'restore' && isDisposed(item)} title="恢复为持有？" confirmLabel="确认恢复" danger

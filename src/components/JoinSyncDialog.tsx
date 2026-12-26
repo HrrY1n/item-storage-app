@@ -11,7 +11,7 @@ interface Props {
 }
 
 const title = '选择同步方式'
-const action = 'min-h-11 w-full rounded-control px-2 py-2 text-secondary font-semibold active:opacity-70 disabled:opacity-50 focus-visible:outline-offset-[-3px]'
+const action = 'min-h-11 w-full rounded-control px-2 py-2 text-secondary font-semibold press:opacity-70 disabled:opacity-50 focus-visible:outline-offset-[-3px]'
 
 export default function JoinSyncDialog({ recordCount, error, onCancel, onChoose }: Props) {
   // React 更新按钮前就锁住所有入口。只有尚未完成配对时才能再次选择。

@@ -51,7 +51,7 @@ export default function PageHeader({
         <button
           type="button"
           onClick={onBack ?? (() => navigate(-1))}
-          className={`flex min-h-[44px] min-w-[44px] items-center justify-center gap-0.5 ${backLabel ? 'chrome rounded-pill border border-line px-4' : floating ? '' : 'px-1'} text-ink-primary transition-opacity active:opacity-50`}
+          className={`flex min-h-[44px] min-w-[44px] items-center justify-center gap-0.5 ${backLabel ? 'chrome rounded-pill border border-line px-4' : floating ? '' : 'px-1'} text-ink-primary transition-opacity press:opacity-50`}
           aria-label={backAriaLabel}
         >
           {!backLabel && (floating ? (

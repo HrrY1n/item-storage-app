@@ -47,8 +47,8 @@ export default function PurchasePlatformPicker({ value, onChange, children }: Pr
     <ModalSheet open={open} onClose={cancel} label="购买来源" variant="picker" size="compact">
       <header className="flex min-h-14 shrink-0 items-center justify-between border-b border-line px-4">
         <h2 tabIndex={-1} data-modal-autofocus className="text-section text-ink-primary outline-none">购买来源</h2>
-        <button type="button" onClick={() => { onChange(pending); setOpen(false) }} className="min-h-11 rounded-pill px-4 text-secondary text-accent">完成</button>
-        <button type="button" onClick={cancel} className="order-first min-h-11 px-4 text-secondary text-ink-secondary">取消</button>
+        <button type="button" onClick={() => { onChange(pending); setOpen(false) }} className="sheet-action px-4 text-secondary text-accent">完成</button>
+        <button type="button" onClick={cancel} className="sheet-action order-first px-4 text-secondary text-ink-secondary">取消</button>
       </header>
       <div className="min-h-0 overflow-y-auto p-4 pb-[calc(24px+env(safe-area-inset-bottom))]">
         <PurchaseOptions value={pending} onChange={setPending} />

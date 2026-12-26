@@ -44,7 +44,7 @@ function RootCategoryBlock({
     <section className="overflow-hidden rounded-surface border border-line bg-surface shadow-card">
       <div className="flex items-center">
         <Link to={'/categories/' + category.id}
-          className="flex min-h-[76px] min-w-0 flex-1 items-center gap-3 px-3.5 py-3 transition-colors active:bg-surface-sunken focus-visible:outline-offset-[-4px]">
+          className="flex min-h-[76px] min-w-0 flex-1 items-center gap-3 px-3.5 py-3 transition-colors press:bg-surface-sunken focus-visible:outline-offset-[-4px]">
           <CategoryIconTile category={category} size={44} />
           <div className="min-w-0 flex-1">
             <p className="text-item text-ink-primary [overflow-wrap:anywhere]">{category.name}</p>
@@ -56,7 +56,7 @@ function RootCategoryBlock({
         {children.length > 0 && (
           <button type="button" aria-expanded={expanded} aria-controls={panelId}
             aria-label={`${expanded ? '收起' : '展开'}${category.name}子分类`} onClick={onToggle}
-            className="mr-1 grid h-11 w-11 shrink-0 place-items-center rounded-pill active:bg-surface-sunken">
+            className="mr-1 grid h-11 w-11 shrink-0 place-items-center rounded-pill press:bg-surface-sunken">
             <span className="grid h-8 w-8 place-items-center rounded-full bg-surface-sunken">
               <Chevron open={expanded} />
             </span>
@@ -71,7 +71,7 @@ function RootCategoryBlock({
               <Link
                 key={child.id}
                 to={'/categories/' + child.id}
-                className="flex min-h-[62px] min-w-0 items-center gap-2 rounded-control px-1.5 py-2 transition-colors active:bg-surface-sunken sm:hover:bg-surface-sunken"
+                className="flex min-h-[62px] min-w-0 items-center gap-2 rounded-control px-1.5 py-2 transition-colors press:bg-surface-sunken sm:hover:bg-surface-sunken"
               >
                 <CategoryIconTile category={child} size={36} bare />
                 <div className="min-w-0 flex-1">
@@ -124,7 +124,7 @@ export default function CategoriesPage() {
         </div>
         <Link
           to="/settings/categories"
-          className="flex min-h-11 min-w-11 shrink-0 items-center justify-end text-secondary text-ink-secondary transition-colors active:text-ink-primary"
+          className="flex min-h-11 min-w-11 shrink-0 items-center justify-end text-secondary text-ink-secondary transition-colors press:text-ink-primary"
         >
           管理
         </Link>

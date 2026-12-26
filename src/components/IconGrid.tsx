@@ -38,7 +38,7 @@ export default function IconGrid({
             <span
               className={`relative block aspect-square w-full overflow-hidden rounded-card border transition-[border-color,scale] duration-150 ease-out-quint ${
                 selected ? 'border-accent-line' : 'border-line'
-              } ${interactive ? 'motion-safe:group-active:scale-[0.97] motion-reduce:group-active:brightness-90' : ''}`}
+              } ${interactive ? 'motion-safe:group-press:scale-[0.97] motion-reduce:group-press:brightness-90' : ''}`}
             >
               <img
                 src={icon.path}

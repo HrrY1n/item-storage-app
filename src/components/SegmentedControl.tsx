@@ -79,7 +79,7 @@ export default function SegmentedControl<T extends string>({
                 ? 'cursor-default text-ink-faint'
                 : active
                   ? 'font-medium text-ink-primary'
-                  : 'text-ink-tertiary active:text-ink-secondary'
+                  : 'text-ink-tertiary press:text-ink-secondary'
             }`}
           >
             {o.label}

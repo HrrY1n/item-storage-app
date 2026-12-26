@@ -98,7 +98,7 @@ export default function TagManagePage() {
             disabled={!newName.trim() || busy}
             className={`h-12 shrink-0 rounded-control px-4 text-secondary transition-colors ${
               newName.trim() && !busy
-                ? 'bg-ink-solid font-medium text-ink-inverse active:opacity-70'
+                ? 'press-solid bg-ink-solid font-medium text-ink-inverse'
                 : 'bg-surface-sunken text-ink-faint'
             }`}
           >
@@ -126,7 +126,7 @@ export default function TagManagePage() {
                     setRenaming(tag)
                     setRenameValue(tag.name)
                   }}
-                  className="flex min-h-[36px] items-center px-2 text-secondary text-ink-tertiary transition-opacity active:opacity-50"
+                  className="flex min-h-[36px] items-center px-2 text-secondary text-ink-tertiary transition-opacity press:opacity-50"
                 >
                   重命名
                 </button>
@@ -136,14 +136,14 @@ export default function TagManagePage() {
                     setMerging(tag)
                     setMergeTargetId(null)
                   }}
-                  className="flex min-h-[36px] items-center px-2 text-secondary text-ink-tertiary transition-opacity active:opacity-50"
+                  className="flex min-h-[36px] items-center px-2 text-secondary text-ink-tertiary transition-opacity press:opacity-50"
                 >
                   合并
                 </button>
                 <button
                   type="button"
                   onClick={() => setDeleting(tag)}
-                  className="flex min-h-[36px] items-center px-2 text-secondary text-danger transition-opacity active:opacity-50"
+                  className="flex min-h-[36px] items-center px-2 text-secondary text-danger transition-opacity press:opacity-50"
                 >
                   删除
                 </button>
@@ -158,7 +158,7 @@ export default function TagManagePage() {
         <input
           value={renameValue}
           onChange={(e) => setRenameValue(e.target.value)}
-          autoFocus
+          data-modal-autofocus
           placeholder="新名称"
           className="field-control h-12 w-full rounded-control bg-surface px-4 text-[16px] text-ink-primary outline-none transition-colors placeholder:text-ink-faint"
         />
@@ -167,7 +167,7 @@ export default function TagManagePage() {
           onClick={handleRename}
           disabled={!renameValue.trim() || busy}
           className={`mt-4 flex h-12 w-full items-center justify-center rounded-control text-secondary font-medium transition-colors ${
-            renameValue.trim() && !busy ? 'bg-ink-solid text-ink-inverse active:opacity-70' : 'bg-surface-sunken text-ink-faint'
+            renameValue.trim() && !busy ? 'press-solid bg-ink-solid text-ink-inverse' : 'bg-surface-sunken text-ink-faint'
           }`}
         >
           保存
@@ -176,7 +176,7 @@ export default function TagManagePage() {
 
       {/* 合并 */}
       <FormDialog open={merging !== null} title={`把 #${merging?.name} 合并到…`} onClose={() => setMerging(null)}>
-        <div className="max-h-[240px] overflow-y-auto rounded-control border border-line">
+        <div className="max-h-[240px] choice-list overflow-y-auto rounded-control border border-line">
           {tags
             .filter((t) => t.id !== merging?.id)
             .map((t) => (
@@ -184,12 +184,11 @@ export default function TagManagePage() {
                 key={t.id}
                 type="button"
                 onClick={() => setMergeTargetId(t.id)}
-                className={`flex min-h-[44px] w-full items-center px-4 text-left text-body transition-colors ${
-                  mergeTargetId === t.id ? 'bg-accent text-ink-inverse' : 'text-ink-primary active:bg-surface-sunken'
-                }`}
+                aria-pressed={mergeTargetId === t.id}
+                className="choice-chip choice-tick flex min-h-11 w-full items-center rounded-control text-left text-body"
               >
                 #{t.name}
-                <span className={`ml-2 text-caption ${mergeTargetId === t.id ? 'text-ink-inverse opacity-70' : 'text-ink-tertiary'}`}>
+                <span className="ml-2 shrink-0 text-caption text-ink-tertiary">
                   {countOf(t.id)} 件
                 </span>
               </button>
@@ -200,7 +199,7 @@ export default function TagManagePage() {
           onClick={handleMerge}
           disabled={!mergeTargetId || busy}
           className={`mt-4 flex h-12 w-full items-center justify-center rounded-control text-secondary font-medium transition-colors ${
-            mergeTargetId && !busy ? 'bg-ink-solid text-ink-inverse active:opacity-70' : 'bg-surface-sunken text-ink-faint'
+            mergeTargetId && !busy ? 'press-solid bg-ink-solid text-ink-inverse' : 'bg-surface-sunken text-ink-faint'
           }`}
         >
           合并（源标签将被删除）

@@ -52,7 +52,7 @@ export default function IconBrowser({ value, recent = [], onPick }: Props) {
             className="min-w-0 flex-1 bg-transparent text-[16px] text-ink-primary outline-none placeholder:text-ink-faint"
           />
           {query && (
-            <button type="button" onClick={() => setQuery('')} aria-label="清空搜索" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-pill text-ink-secondary">
+            <button type="button" onClick={() => setQuery('')} aria-label="清空搜索" className="press-icon flex h-10 w-10 shrink-0 items-center justify-center text-ink-secondary">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" aria-hidden><path d="M18 6 6 18M6 6l12 12" /></svg>
             </button>
           )}
@@ -74,7 +74,7 @@ export default function IconBrowser({ value, recent = [], onPick }: Props) {
         ) : active ? (
           <>
             <div className="mb-3 flex items-center gap-3">
-              <button type="button" onClick={() => setCategory(null)} aria-label="返回图标分类" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control border border-line text-ink-secondary">
+              <button type="button" onClick={() => setCategory(null)} aria-label="返回图标分类" className="press-icon flex h-11 w-11 shrink-0 items-center justify-center border border-line text-ink-secondary">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d="m14 6-6 6 6 6" /></svg>
               </button>
               <h3 className="text-section text-ink-primary">{active.label}</h3>
@@ -93,7 +93,7 @@ export default function IconBrowser({ value, recent = [], onPick }: Props) {
             <h3 className="mb-3 text-caption text-ink-secondary">按分类浏览</h3>
             <div className="grid grid-cols-3 gap-2.5" aria-label="图标分类">
               {categories.map((entry) => (
-                <button key={entry.key} type="button" onClick={() => setCategory(entry.key)} className="plate-surface flex min-h-[120px] flex-col items-center justify-center rounded-card border border-line px-2 py-3 transition-colors active:border-accent" aria-label={`${entry.label}，${entry.icons.length} 个图标`}>
+                <button key={entry.key} type="button" onClick={() => setCategory(entry.key)} className="plate-surface flex min-h-[120px] flex-col items-center justify-center rounded-card border border-line px-2 py-3 transition-opacity press:opacity-70" aria-label={`${entry.label}，${entry.icons.length} 个图标`}>
                   <img src={entry.icons[0].path} alt="" width="56" height="56" draggable={false} className="mb-1 h-14 w-14 object-contain" />
                   <span className="text-secondary text-ink-primary">{entry.label}</span>
                   <span className="mt-0.5 text-[11px] text-ink-tertiary"><span className="num">{entry.icons.length}</span> 个图标</span>

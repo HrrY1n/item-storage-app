@@ -15,19 +15,19 @@ export default function DetailLayoutSheet({ open, onClose, value, onChange }: {
   }
   return <ModalSheet open={open} onClose={onClose} label="自定义详情布局" variant="picker" size="content">
     <header className="flex items-center justify-between px-5 py-2">
-      <h2 className="text-section">自定义详情布局</h2>
-      <button className="min-h-11 px-2 text-accent" onClick={onClose}>完成</button>
+      <h2 tabIndex={-1} data-modal-autofocus className="text-section outline-none">自定义详情布局</h2>
+      <button type="button" className="sheet-action text-right text-accent" onClick={onClose}>完成</button>
     </header>
     <div className="min-h-0 overflow-y-auto px-4 pb-[calc(24px+env(safe-area-inset-bottom))]">
       <p className="px-1 pb-2 text-caption text-ink-tertiary">选择要显示的组件，拖动右侧把手调整顺序。</p>
       {value.order.map((id, index) => <div key={id} data-detail-section={id} className="flex items-center gap-1 border-b border-line">
-        <label className="flex min-h-12 flex-1 items-center gap-2">
+        <label className="press-row flex min-h-12 flex-1 items-center gap-2">
           <input type="checkbox" checked={!value.hidden.includes(id)} onChange={() => onChange({
             ...value, hidden: value.hidden.includes(id) ? value.hidden.filter(section => section !== id) : [...value.hidden, id],
           })} />{detailSections[id]}
         </label>
-        <button aria-label={detailSections[id]+'上移'} className="h-11 w-10 text-accent disabled:opacity-20" disabled={!index} onClick={() => move(id, value.order[index-1])}>↑</button>
-        <button aria-label={detailSections[id]+'下移'} className="h-11 w-10 text-accent disabled:opacity-20" disabled={index === value.order.length-1} onClick={() => move(id, value.order[index+1])}>↓</button>
+        <button aria-label={detailSections[id]+'上移'} className="press-icon h-11 w-11 text-accent disabled:opacity-20" disabled={!index} onClick={() => move(id, value.order[index-1])}>↑</button>
+        <button aria-label={detailSections[id]+'下移'} className="press-icon h-11 w-11 text-accent disabled:opacity-20" disabled={index === value.order.length-1} onClick={() => move(id, value.order[index+1])}>↓</button>
         <span aria-hidden="true" className="grid h-11 w-10 touch-none select-none place-items-center text-ink-tertiary"
           onPointerDown={event => { dragged.current = id; event.currentTarget.setPointerCapture(event.pointerId) }}
           onPointerUp={event => {

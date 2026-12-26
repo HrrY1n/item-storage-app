@@ -125,13 +125,13 @@ export default function SyncSetup({ online, busy, blocked, onBusy, onValidated, 
             />
           </div>
           <button type="submit" disabled={disabled || !online || !code.trim()}
-            className="min-h-11 shrink-0 rounded-xl bg-accent px-4 text-item text-ink-inverse transition-colors active:opacity-75 disabled:bg-accent-soft disabled:text-ink-tertiary">
+            className="min-h-11 shrink-0 rounded-xl press-primary bg-accent px-4 text-item text-ink-inverse disabled:bg-accent-soft disabled:text-ink-tertiary">
             {busy ? '验证中…' : '连接'}
           </button>
         </form>
       ) : (
         <button type="button" disabled={disabled || !online} onClick={() => void submit()}
-          className="min-h-11 w-full rounded-xl bg-accent text-item text-ink-inverse transition-opacity active:opacity-75 disabled:opacity-50">
+          className="min-h-11 w-full rounded-xl press-primary bg-accent text-item text-ink-inverse disabled:opacity-50">
           {busy ? '正在创建…' : '创建并同步'}
         </button>
       )}

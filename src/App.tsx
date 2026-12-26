@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createBrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigationType, type Location } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { itemPanelBackground } from './features/ui/itemPanelRouting'
+import { trackFocusFeedback } from './features/ui/focusFeedback'
 import { AssetUrlContext, useLibraryAssetUrls } from './features/data/hooks'
 import { initializeLocalData } from './db/initialize'
 import { requestPersistentStorage } from './services/pwa'
@@ -178,5 +179,6 @@ const router = createBrowserRouter([{
 }])
 
 export default function App() {
+  useEffect(trackFocusFeedback, [])
   return <RouterProvider router={router} />
 }

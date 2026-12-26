@@ -52,7 +52,7 @@ export default function SearchField({ value, onChange, placeholder, children }: 
           if (focused) input.current?.focus({ preventScroll: true })
         }}
         className="group grid h-11 w-11 shrink-0 place-items-center rounded-pill text-ink-secondary last:mr-1 focus-visible:outline-offset-[-4px]">
-        <span className="grid h-6 w-6 place-items-center rounded-pill bg-surface-sunken group-active:bg-accent-soft">
+        <span className="grid h-6 w-6 place-items-center rounded-pill bg-surface-sunken group-press:bg-accent-soft">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden><path d="M18 6 6 18M6 6l12 12" /></svg>
         </span>
       </button>}
@@ -60,7 +60,7 @@ export default function SearchField({ value, onChange, placeholder, children }: 
     </div>
     <div className="search-cancel" inert={!focused} aria-hidden={!focused}>
       <button type="button" onPointerDown={event => event.preventDefault()} onClick={cancel}
-        className="ml-1 h-11 w-[54px] rounded-control text-secondary text-accent active:bg-accent-soft">取消</button>
+        className="press-text ml-1 h-11 w-[54px] text-secondary text-accent">取消</button>
     </div>
   </div>
 }

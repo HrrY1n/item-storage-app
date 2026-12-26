@@ -63,9 +63,9 @@ export default function RestoreBackupDialog({
           </section>
           <div className="flex shrink-0 gap-3 border-t border-line-inner p-4 [@media(max-height:420px)]:py-2">
             <button type="button" data-modal-autofocus disabled={restoring} onClick={cancel}
-              className="min-h-11 min-w-0 flex-1 rounded-control bg-surface-sunken px-2 text-body text-ink-primary active:opacity-70 disabled:opacity-50">取消</button>
+              className="min-h-11 min-w-0 flex-1 rounded-control bg-surface-sunken px-2 text-body text-ink-primary press:opacity-70 disabled:opacity-50">取消</button>
             <button type="button" disabled={restoring} onClick={() => decide(onConfirm)}
-              className="min-h-11 min-w-0 flex-1 rounded-control bg-danger px-2 text-body font-medium text-ink-inverse active:opacity-70 disabled:opacity-60">
+              className="min-h-11 min-w-0 flex-1 rounded-control bg-danger px-2 text-body font-medium text-ink-inverse press:opacity-70 disabled:opacity-60">
               <span aria-live="polite">{restoring ? '正在恢复…' : missingImageCount || deleteCount ? '仍要恢复' : '恢复'}</span>
             </button>
           </div>

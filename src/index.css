@@ -82,6 +82,7 @@
 
   --color-overlay: rgba(23, 23, 23, 0.26);
   --color-focus-ring: var(--color-accent);
+  --press-fill: rgb(32 36 56 / 8%);
   --color-selection: rgba(0, 103, 217, 0.16);
   --field-edge: rgba(48, 107, 203, .32);
   --field-active: #fbfdff;
@@ -176,6 +177,7 @@
 
   --color-overlay: rgba(4, 3, 12, 0.48);
   --color-focus-ring: var(--color-accent);
+  --press-fill: rgb(242 245 255 / 11%);
   --color-selection: rgba(117, 181, 255, 0.28);
   --field-edge: rgba(137, 184, 248, .4);
   --field-active: #292f3c;
@@ -314,6 +316,11 @@
 }
 .modal-sheet[data-sheet][data-size='compact'] .modal-sheet-panel { height: auto; min-height: 0; max-height: min(86dvh, 560px, 100%); max-width: 440px; }
 .modal-sheet[data-sheet][data-size='content'] .modal-sheet-panel { height: 65dvh; min-height: 0; max-width: 560px; }
+/* 预览在短屏上多借一点高度。底部操作始终可见，缩放只作用于预览图。 */
+.modal-sheet[data-sheet][data-size='preview'] .modal-sheet-panel {
+  height: clamp(65dvh, calc(550px + env(safe-area-inset-bottom)), 86dvh);
+  max-height: min(760px, calc(100dvh - max(12px, env(safe-area-inset-top))));
+}
 /* 选择的状态由 aria-pressed 决定。勾号不占排版空间，切换时同组按钮保持原位。 */
 .choice-chip {
   position: relative;
@@ -322,16 +329,19 @@
   background: var(--choice-idle);
   transition: background-color 160ms ease, color 160ms ease, transform 100ms ease;
 }
+.choice-list { padding: 4px; }
+.choice-list .choice-chip { overflow-wrap: anywhere; }
+.choice-list .choice-chip[aria-pressed='false']:not(:active, [data-contact]) { background: transparent; }
 .choice-chip[aria-pressed='true'] {
   color: var(--choice-ink);
   background: var(--choice-active);
   font-weight: 600;
 }
-.choice-chip:active:not(:disabled) {
+.choice-chip:is(:active, [data-contact]):not(:disabled) {
   background-color: color-mix(in srgb, var(--choice-mark) 14%, var(--choice-idle));
 }
 @media (prefers-reduced-motion: no-preference) {
-  .choice-chip:active:not(:disabled) { transform: scale(.975); }
+  .choice-chip:is(:active, [data-contact]):not(:disabled) { transform: scale(.975); }
 }
 .choice-chip:focus-visible, .segmented-control button:focus-visible { outline-offset: -3px; }
 .choice-tick { padding-inline: 20px; overflow-wrap: anywhere; }
@@ -370,7 +380,8 @@
   color: var(--choice-danger);
   background: color-mix(in srgb, var(--color-danger) 12%, var(--color-surface-raised));
 }
-.confirm-action:active { background-color: var(--color-surface-sunken); }
+.confirm-action:enabled:is(:active, [data-contact]) { background-color: var(--color-surface-sunken); }
+.confirm-action[data-danger]:enabled:is(:active, [data-contact]) { background-color: var(--color-danger-soft); }
 .search-control { display: flex; min-width: 0; align-items: center; }
 .search-cancel { width: 0; opacity: 0; overflow: clip; flex-shrink: 0; }
 .search-control[data-focused='true'] .search-cancel { width: 58px; opacity: 1; }
@@ -524,13 +535,13 @@
     box-shadow: inset 0 0 0 1px var(--nav-glass-edge);
     opacity: 0;
   }
-  .nav-link:active::before, .nav-add:active::after { opacity: 1; }
+  .nav-link:is(:active, [data-contact])::before, .nav-add:is(:active, [data-contact])::after { opacity: 1; }
   @media (prefers-reduced-motion: no-preference) {
     .nav-link::before, .nav-add::after { transition: opacity 180ms ease-out; }
-    .nav-link:active::before, .nav-add:active::after { transition-duration: 55ms; }
+    .nav-link:is(:active, [data-contact])::before, .nav-add:is(:active, [data-contact])::after { transition-duration: 55ms; }
     .nav-link-inner { transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), color 160ms ease; }
-    .nav-link:active .nav-link-inner { transform: translateY(1px) scale(.95); transition-duration: 75ms; }
-    .nav-add:active { transition-duration: 75ms; }
+    .nav-link:is(:active, [data-contact]) .nav-link-inner { transform: translateY(1px) scale(.95); transition-duration: 75ms; }
+    .nav-add:is(:active, [data-contact]) { transition-duration: 75ms; }
   }
   @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
     .nav-links, .nav-add {
@@ -566,7 +577,7 @@
 .search-control label:focus-within > svg { color: var(--color-accent); }
 .search-control .field-shell:not(:focus-within):has(label:active) { background: var(--field-active); }
 .search-tool, .segmented-control [role='radio'] { border-radius: 999px; transition: background-color 120ms ease, color 140ms ease; }
-.search-tool:active, .segmented-control [role='radio']:enabled:active {
+.search-tool:is(:active, [data-contact]), .segmented-control [role='radio']:enabled:is(:active, [data-contact]) {
   background-color: var(--color-line);
   transition-duration: 45ms;
 }
@@ -581,7 +592,7 @@
 .filter-disclosure .choice-chip[aria-pressed='false'] { background-color: transparent; }
 .filter-disclosure .choice-chip[aria-pressed='true'] { background-color: var(--filter-active); }
 .filter-disclosure .choice-tick::after { right: 9px; }
-.filter-disclosure .choice-chip:active:not(:disabled) { background-color: var(--color-line-strong); }
+.filter-disclosure .choice-chip:is(:active, [data-contact]):not(:disabled) { background-color: var(--color-line-strong); }
 .search-tool:focus-visible { border-radius: 999px; outline-offset: -3px; }
 .collection-sort { position: relative; width: 44px; }
 .collection-sort select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
@@ -642,7 +653,10 @@
   .nav-indicator { display: none; }
   .nav-link { display: block; min-height: 48px; }
   .nav-link-inner { flex-direction: row; gap: 14px; min-height: 48px; padding: 12px 16px; border-radius: 12px; }
-  .nav-link:hover .nav-link-inner { background-color: var(--color-accent-soft); }
+  @media (hover: hover) and (pointer: fine) {
+    .nav-link:hover .nav-link-inner { background-color: var(--color-accent-soft); }
+  }
+  .nav-link:is(:active, [data-contact]) .nav-link-inner { background-color: var(--press-fill); }
   .nav-link[aria-current='page'] .nav-link-inner { background-color: var(--color-accent-soft); }
   .nav-label { font-size: 14px; line-height: 20px; }
   .nav-add { width: 100%; height: 46px; border-radius: 12px; background: var(--color-accent-soft); color: var(--color-accent); }
@@ -651,7 +665,11 @@
 }
 
 .item-card { transition: background-color 140ms ease, border-color 180ms ease, box-shadow 180ms ease; }
-.item-card:active, .choice-chip:active:not(:disabled) { transition-duration: 55ms; }
+@media (prefers-reduced-motion: no-preference) {
+  .item-card.group { transition-property: background-color, border-color, box-shadow, scale; }
+  .item-card.group:is(:active, [data-contact]) { scale: .989; }
+}
+.item-card:is(:active, [data-contact]), .choice-chip:is(:active, [data-contact]):not(:disabled) { transition-duration: 55ms; }
 .item-card:focus-visible { outline-offset: 4px; }
 .item-card .item-art img { transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1); }
 .item-card-details {
@@ -745,6 +763,40 @@ p {
 .page-header-row button:focus-visible {
   border-radius: 999px;
   outline-offset: -3px;
+}
+/* 指针触发的自动聚焦和焦点归还不表示选中。保留键盘、强制颜色和高对比度提示。 */
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  .modal-layer h2[data-modal-autofocus][tabindex="-1"]:focus,
+  [data-pointer-focus]:focus-visible,
+  :is(.overview-currency, .collection-sort):has(select[data-pointer-focus]:focus-visible) { outline: none; }
+}
+
+/* 按下只改变短暂的视觉反馈；已选状态仍由 aria-pressed / aria-checked 表达。 */
+.press-text, .sheet-action {
+  border-radius: 12px;
+  transition: opacity 140ms ease-out;
+}
+.sheet-action { min-width: 44px; min-height: 44px; }
+:is(.press-text, .sheet-action):not(:disabled, [aria-disabled='true']):is(:active, [data-contact]) {
+  opacity: .56;
+  transition-duration: 55ms;
+}
+.press-icon, .press-row { transition: background-color 140ms ease-out; }
+.press-icon { border-radius: 999px; }
+:where(.press-row) { border-radius: 12px; }
+:is(.press-icon, .press-row):not(:disabled, [aria-disabled='true']):is(:active, [data-contact]) {
+  background-color: var(--press-fill);
+  transition-duration: 55ms;
+}
+:is(.press-icon, .press-row, .sheet-action):focus-visible { outline-offset: -3px; }
+.press-solid, .press-primary { transition: background-color 150ms ease-out; }
+.press-solid:enabled:is(:active, [data-contact]) {
+  background-color: color-mix(in srgb, var(--color-ink-solid) 85%, var(--color-surface));
+  transition-duration: 55ms;
+}
+.press-primary:where(:enabled, a[href]):is(:active, [data-contact]) {
+  background-color: color-mix(in srgb, var(--color-accent) 87%, black);
+  transition-duration: 55ms;
 }
 
 /* 文本输入保留一层边，文字光标和标签承担主要的颜色提示。 */
@@ -967,12 +1019,11 @@ input[type='search']::-webkit-search-cancel-button {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .modal-sheet-panel, .modal-sheet-backdrop, .item-panel-edit-layer { transition: none !important; }
+  /* 即使只给所有元素设置极短的 transition-duration，也会为默认的 all 创建过渡。 */
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    animation: none !important;
+    transition: none !important;
   }
 }

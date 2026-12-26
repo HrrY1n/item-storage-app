@@ -93,19 +93,19 @@ export default function CalendarPage() {
     </header>
     <div className="my-1 flex items-center justify-between gap-2 text-secondary">
       <p className="text-ink-tertiary">本月 <span className="text-info">{entries.length} 个事件</span></p>
-      <select className="min-h-11 bg-transparent text-ink-secondary" aria-label="筛选事件" value={filter} onChange={e => setFilter(e.target.value)}><option value="">筛选事件</option>{kinds.map(k => <option key={k}>{k}</option>)}</select>
+      <select className="min-h-11 rounded-control bg-transparent text-ink-secondary" aria-label="筛选事件" value={filter} onChange={e => setFilter(e.target.value)}><option value="">筛选事件</option>{kinds.map(k => <option key={k}>{k}</option>)}</select>
     </div>
     <div className="chrome mb-2 flex items-center justify-between rounded-pill border border-line px-2">
-      <button className="min-h-11 min-w-11 shrink-0 rounded-pill text-secondary text-accent active:bg-accent-soft" onClick={() => selectDay(today)}>今天</button>
+      <button className="min-h-11 min-w-11 shrink-0 rounded-pill text-secondary text-accent press:bg-accent-soft" onClick={() => selectDay(today)}>今天</button>
       <div className="flex min-w-0 items-center">
-        <button className="h-11 w-11 shrink-0 rounded-pill text-xl active:bg-accent-soft" aria-label="上个月" onClick={() => selectMonth(year, month - 1)}>‹</button>
-        <input className="h-11 w-[125px] min-w-0 bg-transparent text-secondary" type="month" aria-label="选择月份" value={prefix} onChange={e => {
+        <button className="h-11 w-11 shrink-0 rounded-pill text-xl press:bg-accent-soft" aria-label="上个月" onClick={() => selectMonth(year, month - 1)}>‹</button>
+        <input className="h-11 w-[125px] min-w-0 rounded-control bg-transparent text-secondary focus:text-accent" type="month" aria-label="选择月份" value={prefix} onChange={e => {
           if (/^\d{4}-\d{2}$/.test(e.target.value)) {
             const [y, m] = e.target.value.split('-').map(Number)
             selectMonth(y, m)
           }
         }}/>
-        <button className="h-11 w-11 shrink-0 rounded-pill text-xl active:bg-accent-soft" aria-label="下个月" onClick={() => selectMonth(year, month + 1)}>›</button>
+        <button className="h-11 w-11 shrink-0 rounded-pill text-xl press:bg-accent-soft" aria-label="下个月" onClick={() => selectMonth(year, month + 1)}>›</button>
       </div>
     </div>
     {!timeline && <div className="mb-4 grid grid-cols-7 text-center">{weekday.map(w => <span key={w} className="py-2 text-caption text-ink-tertiary">{w}</span>)}
@@ -122,28 +122,28 @@ export default function CalendarPage() {
           aria-current={isToday ? 'date' : undefined} aria-description={hasEvents ? '有事件' : undefined}
           className="group relative flex min-h-11 items-center justify-center rounded-full focus-visible:outline-offset-[-2px]"
           onClick={() => selectDay(dateKey)}>
-          <span className={'num grid h-8 w-8 place-items-center rounded-full motion-safe:transition-colors motion-safe:duration-150 group-active:bg-accent-soft group-active:text-accent ' + tone}>{date.getDate()}</span>
+          <span className={'num grid h-8 w-8 place-items-center rounded-full motion-safe:transition-colors motion-safe:duration-150 group-press:bg-accent-soft group-press:text-accent ' + tone}>{date.getDate()}</span>
           {hasEvents && <span aria-hidden="true" className="absolute bottom-px h-1 w-1 rounded-full bg-accent" />}
         </button>
       })}</div>}
     <section className="min-h-48 rounded-sheet bg-surface p-4">
       <header className="mb-3 flex flex-wrap items-center justify-between gap-1">
         <h2 className="text-section" aria-live="polite">{timeline ? '已选 ' + selectedDate : selectedDate + ' 星期' + weekday[new Date(year, month-1, Number(day.slice(-2))).getDay()]}</h2>
-        <button className="min-h-11 shrink-0 px-2 text-accent" onClick={() => setDraft({day, name:''})}>＋ 创建事件</button>
+        <button className="press-text min-h-11 shrink-0 px-2 text-accent" onClick={() => setDraft({day, name:''})}>＋ 创建事件</button>
       </header>
       {visible.length === 0 && <p className="py-6 text-center text-secondary text-ink-tertiary">暂无事件</p>}
       {visible.map(entry => <div key={entry.id+entry.kind} className="mb-2 flex min-h-11 flex-wrap items-center gap-x-2 rounded-control bg-surface-sunken px-3">
         <div className="flex min-w-0 flex-auto items-baseline gap-2">
           <span className={'shrink-0 text-caption ' + (timeline && entry.day === day ? 'font-semibold text-accent' : 'text-ink-tertiary')}>{timeline ? entry.day.slice(5) : entry.time ?? '全天'}</span>
           {entry.custom ? <span className="min-w-0 py-2 [overflow-wrap:anywhere]">{entry.name}</span>
-          : <Link className="flex min-h-11 min-w-0 flex-1 items-baseline gap-2 py-2" to={'/items/'+entry.id} state={{itemBackground: location}}>
+          : <Link className="press-row flex min-h-11 min-w-0 flex-1 items-baseline gap-2 py-2" to={'/items/'+entry.id} state={{itemBackground: location}}>
             <span aria-hidden="true" className="shrink-0 text-accent">⊕</span>
             <span className="min-w-0 [overflow-wrap:anywhere]">{entry.kind} · {entry.name}</span>
           </Link>}
         </div>
         {entry.custom && <div className="ml-auto flex shrink-0 items-center gap-2">
-          {hasNativeItemTools() && <button aria-label="添加到系统日历" className="min-h-11 shrink-0 text-accent" onClick={() => void addNativeCalendarEvent(entry.day, entry.name).catch(() => show('无法打开系统日历'))}>日历 ↗</button>}
-          <button aria-label="删除事件" className="h-11 w-11 shrink-0 text-danger" onClick={() => setDeleting(entry)}>×</button>
+          {hasNativeItemTools() && <button aria-label="添加到系统日历" className="press-text min-h-11 shrink-0 text-accent" onClick={() => void addNativeCalendarEvent(entry.day, entry.name).catch(() => show('无法打开系统日历'))}>日历 ↗</button>}
+          <button aria-label="删除事件" className="press-icon h-11 w-11 shrink-0 text-danger" onClick={() => setDeleting(entry)}>×</button>
         </div>}
       </div>)}
     </section>
@@ -151,11 +151,11 @@ export default function CalendarPage() {
       {draft && <form className="grid min-h-0 gap-4 overflow-y-auto overscroll-contain p-5 pb-[calc(20px+env(safe-area-inset-bottom))]" onSubmit={e => { e.preventDefault(); void save() }}>
         <div className="flex items-center justify-between">
           <h2 className="text-section">创建事件</h2>
-          <button type="button" className="min-h-11 min-w-11 text-accent" disabled={busy} onClick={() => setDraft(null)}>取消</button>
+          <button type="button" className="sheet-action text-accent" disabled={busy} onClick={() => setDraft(null)}>取消</button>
         </div>
         <input data-modal-autofocus className="field-control min-h-12 rounded-control bg-surface-sunken px-3 text-body" placeholder="事件名称" aria-label="事件名称" value={draft.name} maxLength={160} onChange={e => setDraft({...draft,name:e.target.value})}/>
         <DateField label="事件日期" value={draft.day} onChange={value => setDraft({...draft,day:value})}/>
-        <button disabled={busy || !draft.name.trim() || !draft.day} className="h-12 rounded-control bg-accent text-ink-inverse disabled:opacity-40">保存事件</button>
+        <button disabled={busy || !draft.name.trim() || !draft.day} className="press-primary h-12 rounded-control bg-accent text-ink-inverse disabled:opacity-40">保存事件</button>
       </form>}
     </ModalSheet>
     <ConfirmDialog open={discarding} title="放弃创建事件？" message="已填写的内容还没有保存。" cancelLabel="继续编辑" confirmLabel="放弃草稿" danger

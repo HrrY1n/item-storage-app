@@ -12,7 +12,7 @@ function Overlay({ label, onClose, children }: { label: string; onClose: () => v
 }
 
 const btnBase =
-  'flex min-h-11 min-w-0 flex-1 items-center justify-center rounded-pill px-2 py-2 text-center text-body font-medium transition-colors duration-150 ease-out-quint active:opacity-70'
+  'flex min-h-11 min-w-0 flex-1 items-center justify-center rounded-pill px-2 py-2 text-center text-body font-medium transition-colors duration-150 ease-out-quint'
 
 interface ConfirmProps {
   open: boolean
@@ -59,7 +59,7 @@ export default function ConfirmDialog({
             type="button"
             onClick={onConfirm}
             data-danger={danger || undefined}
-            className={`${btnBase} ${danger ? 'confirm-action' : 'bg-accent text-ink-inverse'}`}
+            className={`${btnBase} ${danger ? 'confirm-action' : 'press-primary bg-accent text-ink-inverse'}`}
           >
             {confirmLabel}
           </button>
@@ -94,7 +94,7 @@ export function AlertDialog({
         <button
           type="button"
           onClick={onClose}
-          className="mt-5 flex min-h-11 w-full items-center justify-center rounded-pill bg-accent px-2 py-2 text-center text-secondary font-medium text-ink-inverse transition-opacity duration-150 ease-out-quint active:opacity-70"
+          className="mt-5 flex min-h-11 w-full items-center justify-center rounded-pill press-primary bg-accent px-2 py-2 text-center text-secondary font-medium text-ink-inverse"
         >
           {confirmLabel}
         </button>

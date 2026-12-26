@@ -386,7 +386,7 @@ export default function ItemFormPage() {
             disabled={!canSave}
             className={`chrome flex h-11 min-w-16 items-center justify-center rounded-pill border border-line px-4 text-secondary transition-colors duration-200 ${
               canSave
-                ? 'font-medium text-accent active:opacity-70'
+                ? 'font-medium text-accent press:opacity-70'
                 : 'text-ink-faint'
             }`}
           >
@@ -422,7 +422,7 @@ export default function ItemFormPage() {
         <section className="rounded-card bg-surface px-4 pb-2">
           <FormRow>
             <button type="button" aria-expanded={tagEntryOpen} onClick={() => setTagEntryOpen(!tagEntryOpen)}
-              className="flex min-h-11 w-full items-center justify-between gap-2 rounded-control text-left">
+              className="press-row flex min-h-11 w-full items-center justify-between gap-2 text-left">
               <span><span className="block text-secondary text-ink-primary">标签</span>
                 {!tagEntryOpen && !tagIds.length && <span className="block text-caption text-ink-tertiary">请选择标签</span>}
               </span>
@@ -451,7 +451,7 @@ export default function ItemFormPage() {
                 disabled={addingTag || !newTagName.trim()}
                 className={`h-11 shrink-0 rounded-control px-4 text-secondary transition-colors ${
                   newTagName.trim()
-                    ? 'bg-accent-soft font-medium text-accent active:opacity-70'
+                    ? 'bg-accent-soft font-medium text-accent press:opacity-70'
                     : 'bg-surface-sunken text-ink-faint'
                 }`}
               >
@@ -486,7 +486,7 @@ export default function ItemFormPage() {
                   if (warrantyExpanded) event.currentTarget.focus({ preventScroll: true })
                   setWarrantyExpanded(value => !value)
                 }}
-                className="flex min-h-12 w-full items-center gap-3 rounded-control text-left text-ink-primary">
+                className="press-row flex min-h-12 w-full items-center gap-3 text-left text-ink-primary">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-control bg-info-soft text-info" aria-hidden="true">
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="m12 3 8 3v5c0 5-8 10-8 10S4 16 4 11V6z" /><path d="m8.5 12 2.2 2.2 4.8-4.8" /></svg>
                 </span>
@@ -564,7 +564,7 @@ export default function ItemFormPage() {
             disabled={!canSave}
             className={`flex h-12 items-center justify-center gap-2 rounded-control text-body font-medium transition-all duration-150 ${
               canSave
-                ? 'bg-accent text-ink-inverse shadow-card motion-safe:active:scale-[0.98] active:opacity-80'
+                ? 'press-primary bg-accent text-ink-inverse shadow-card'
                 : 'bg-surface-sunken text-ink-faint'
             }`}
           >
@@ -577,7 +577,7 @@ export default function ItemFormPage() {
           <button
             type="button"
             onClick={handleBack}
-            className="flex h-12 items-center justify-center rounded-control border border-line bg-surface text-body text-ink-secondary transition-colors active:bg-surface-sunken"
+            className="flex h-12 items-center justify-center rounded-control border border-line bg-surface text-body text-ink-secondary transition-colors press:bg-surface-sunken"
           >
             取消
           </button>

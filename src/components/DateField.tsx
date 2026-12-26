@@ -54,7 +54,7 @@ export default function DateField({ label, value, onChange, min, max }: {
         setDraft(next)
         setOpen(true)
       }}
-      className="flex min-h-11 w-full items-center justify-between gap-3 rounded-control border border-line bg-surface-sunken px-3 py-2 text-left text-body text-ink-primary active:bg-accent-soft">
+      className="flex min-h-11 w-full items-center justify-between gap-3 rounded-control border border-line bg-surface-sunken px-3 py-2 text-left text-body text-ink-primary press:bg-accent-soft">
       <span className={value ? 'num' : 'text-ink-tertiary'}>{value ? formatPurchaseDate(value) : '请选择日期'}</span>
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden><rect x="3" y="5" width="18" height="16" rx="3" /><path d="M16 3v4M8 3v4M3 11h18" /></svg>
     </button>
@@ -84,9 +84,9 @@ export default function DateField({ label, value, onChange, min, max }: {
           <p className="num mt-4 text-body text-ink-primary" aria-live="polite">{formatPurchaseDate(draft)}</p>
           {error && <p role="alert" className="mt-2 text-caption text-danger">{error}</p>}
           <div className="mt-5 flex gap-2.5">
-            <button type="button" onClick={() => setOpen(false)} className="h-11 flex-1 rounded-control border border-line bg-surface text-secondary text-ink-secondary active:bg-surface-sunken">取消</button>
-            {value && <button type="button" onClick={() => { onChange(''); setOpen(false) }} className="h-11 rounded-control px-3 text-secondary text-ink-tertiary">清除</button>}
-            <button type="button" disabled={!!error} onClick={() => { onChange(draft); setOpen(false) }} className="h-11 flex-1 rounded-control bg-accent text-secondary font-medium text-ink-inverse active:opacity-80 disabled:opacity-40">确定</button>
+            <button type="button" onClick={() => setOpen(false)} className="h-11 flex-1 rounded-control border border-line bg-surface text-secondary text-ink-secondary press:bg-surface-sunken">取消</button>
+            {value && <button type="button" onClick={() => { onChange(''); setOpen(false) }} className="press-text h-11 px-3 text-secondary text-ink-tertiary">清除</button>}
+            <button type="button" disabled={!!error} onClick={() => { onChange(draft); setOpen(false) }} className="press-primary h-11 flex-1 rounded-control bg-accent text-secondary font-medium text-ink-inverse disabled:opacity-40">确定</button>
           </div>
       </div>
       </div>

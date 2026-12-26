@@ -53,7 +53,7 @@ function RowLink({ to, label, hint }: { to: string; label: string; hint?: string
   return (
     <Link
       to={to}
-      className="flex min-h-[52px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors active:bg-surface-sunken focus-visible:outline-offset-[-3px]"
+      className="flex min-h-[52px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors press:bg-surface-sunken focus-visible:outline-offset-[-3px]"
     >
       <RowLayout
         label={label}
@@ -81,7 +81,7 @@ function RowButton({
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className="flex min-h-[52px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors active:bg-surface-sunken focus-visible:outline-offset-[-3px] disabled:opacity-50"
+      className="flex min-h-[52px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors press:bg-surface-sunken focus-visible:outline-offset-[-3px] disabled:opacity-50"
     >
       <RowLayout label={label} hint={hint} trailing={<Chevron />} />
     </button>
@@ -420,7 +420,7 @@ export default function SettingsPage() {
                 </p>
               </div>
               <button type="button" disabled={syncing || busySync || !!busy || !online} onClick={handleSyncNow}
-                className="min-h-11 shrink-0 rounded-pill bg-accent-soft px-3 text-secondary font-medium text-accent active:opacity-75 disabled:opacity-60">
+                className="min-h-11 shrink-0 rounded-pill bg-accent-soft px-3 text-secondary font-medium text-accent press:opacity-75 disabled:opacity-60">
                 {syncing || busySync ? '同步中…' : '立即同步'}
               </button>
             </div>
@@ -445,11 +445,11 @@ export default function SettingsPage() {
                   {pairingCode}
                 </p>
                 <div className="mt-1 flex items-center justify-between">
-                  <button type="button" onClick={() => void handleCopyCode()} className="min-h-11 rounded-md text-secondary font-medium text-accent">
+                  <button type="button" onClick={() => void handleCopyCode()} className="press-text min-h-11 text-secondary font-medium text-accent">
                     复制恢复码
                   </button>
                   <button type="button" onClick={() => { setPairingCode(null); setJustCreatedRecovery(false) }}
-                    className="min-h-11 min-w-11 rounded-md text-secondary text-ink-secondary">
+                    className="press-text min-h-11 min-w-11 text-secondary text-ink-secondary">
                     {justCreatedRecovery ? '我已保存恢复码' : '收起'}
                   </button>
                 </div>

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { usingPointer } from '../features/ui/focusFeedback'
 
 let scrollLocks = 0
 let previousOverflow = ''
@@ -59,8 +60,13 @@ export default function ModalLayer({ open, label, onClose, fitKeyboard = false, 
     if (!open) return
     const dialog = dialogRef.current!
     const previousFocus = document.activeElement as HTMLElement | null
+    const initial = dialog.querySelector<HTMLElement>('[data-modal-autofocus]')
+    // 触摸打开无标题的菜单、照片等时，焦点留在带名称的对话框。
+    // 保留键盘打开菜单时的首项导航，以及显式指定的标题、取消按钮和表单输入。
+    dialog.autofocus = usingPointer()
     dialog.showModal()
-    dialog.querySelector<HTMLElement>('[data-modal-autofocus]')?.focus({ preventScroll: true })
+    if (initial) initial.focus({ preventScroll: true })
+    else if (dialog.autofocus && document.activeElement !== dialog) dialog.focus({ preventScroll: true })
     if (scrollLocks++ === 0) {
       previousOverflow = document.body.style.overflow
       previousPaddingRight = document.body.style.paddingRight

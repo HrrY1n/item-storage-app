@@ -1,5 +1,6 @@
 /** @type {import('tailwindcss').Config} */
 export default {
+  future: { hoverOnlyWhenSupported: true },
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {
@@ -168,5 +169,12 @@ export default {
          绝不能成为"内容可见"的前提条件（动画被暂停/降级时内容必须照常显示）。 */
     },
   },
-  plugins: [],
+  plugins: [
+    // 触屏有时只在抬手时合成 :active。按住期间与键鼠共用反馈，独立于 aria-pressed 选择态。
+    ({ addVariant }) => {
+      const press = ':is(:active, [data-contact]):where(:not(:disabled, [aria-disabled="true"]))'
+      addVariant('press', '&' + press)
+      addVariant('group-press', ':merge(.group)' + press + ' &')
+    },
+  ],
 }

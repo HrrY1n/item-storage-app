@@ -19,7 +19,7 @@
   padding: 5px;
   background: transparent;
 }
-.form-cover:active { background: var(--color-surface-sunken); }
+.form-cover:is(:active, [data-contact]) { background: var(--color-surface-sunken); }
 .form-cover-edit {
   position: absolute;
   bottom: -4px;
@@ -41,7 +41,6 @@
   background: var(--color-surface); color: var(--color-ink-primary); border-radius: 13px;
   font-size: 13px; font-weight: 550;
 }
-.media-actions button:active, .cover-sources button:active { background: var(--color-surface-sunken); }
 .media-actions button:disabled { opacity: .45; }
 .media-actions svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .cover-chooser { background: var(--color-surface); margin-top: 10px; padding: 8px; border-radius: 16px; }
@@ -50,6 +49,9 @@
 .cover-sources button[aria-expanded="true"] { background: var(--color-accent-soft); color: var(--color-accent); }
 .category-covers { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); padding-top: 10px; gap: 6px; }
 .category-covers button { min-height: 62px; font-size: 12px; color: var(--color-ink-secondary); }
+.category-covers button { border-radius:12px; transition:background-color 140ms ease-out; }
+.category-covers button:enabled:is(:active, [data-contact]) { background-color:var(--press-fill); }
+.form-photo-strip button:enabled:is(:active, [data-contact]) { opacity:.65; }
 .category-covers img { width: 36px; height: 36px; object-fit: contain; margin: 0 auto; }
 .emoji-covers { padding: 6px 2px 2px; }
 .form-photo-strip { display: flex; gap: 9px; overflow-x: auto; margin-top: 6px; padding: 8px 4px; }
@@ -60,7 +62,7 @@
 .form-number-card { padding: 12px; border-radius: 17px; background: var(--color-surface); min-width: 0; }
 .form-counter { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 44px; border-radius: 12px; background: var(--color-surface-sunken); color: var(--color-ink-primary); padding-inline: 3px; font-variant-numeric: tabular-nums; }
 .form-counter button { display: grid; place-items: center; flex: 0 0 44px; height: 44px; border-radius: 10px; color: var(--color-accent); font-size: 20px; font-weight: 600; }
-.form-counter button:active:not(:disabled) { background: var(--color-accent-soft); }
+.form-counter button:is(:active, [data-contact]):not(:disabled) { background: var(--color-accent-soft); }
 .form-counter button:focus-visible { outline-offset: -2px; }
 .form-counter button:disabled { color: var(--color-ink-faint); }
 .form-counter output, .form-counter input { font-size: 1rem; font-weight: 600; }
@@ -114,11 +116,11 @@
 .form-field-button, .media-actions button, .cover-sources button {
   transition: transform 140ms ease, background-color 160ms ease;
 }
-.form-field-button:active, .media-actions button:active:not(:disabled), .cover-sources button:active:not(:disabled) {
+.form-field-button:is(:active, [data-contact]), .media-actions button:is(:active, [data-contact]):not(:disabled), .cover-sources button:is(:active, [data-contact]):not(:disabled) {
   background: var(--choice-idle);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .form-field-button:active, .media-actions button:active:not(:disabled), .cover-sources button:active:not(:disabled) {
+  .form-field-button:is(:active, [data-contact]), .media-actions button:is(:active, [data-contact]):not(:disabled), .cover-sources button:is(:active, [data-contact]):not(:disabled) {
     transform: scale(.982);
   }
 }
@@ -130,7 +132,7 @@
 .wish-rating { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .wish-rating button { display: grid; place-items: center; min-height: 44px; border-radius: 12px; color: var(--color-ink-faint); }
 .wish-rating button[data-filled="true"] { color: var(--choice-danger); }
-.wish-rating button:active { background-color: var(--choice-idle); }
+.wish-rating button:is(:active, [data-contact]) { background-color: var(--choice-idle); }
 .wish-rating svg { transition: fill 140ms ease, color 140ms ease; }
 @media (max-width: 350px) {
   .form-field-button { padding-inline: 10px; gap: 6px; }

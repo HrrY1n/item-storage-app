@@ -8,7 +8,7 @@ export default function OverviewBackButton() {
     <button
       type="button"
       aria-label="返回概览"
-      className="chrome flex min-h-11 shrink-0 items-center gap-0.5 rounded-pill border border-line pl-2 pr-3 text-secondary text-ink-primary shadow-card active:opacity-60 lg:hidden"
+      className="chrome flex min-h-11 shrink-0 items-center gap-0.5 rounded-pill border border-line pl-2 pr-3 text-secondary text-ink-primary shadow-card press:opacity-60 lg:hidden"
       onClick={() => {
         if (window.history.state?.idx > 0) void navigate(-1)
         else void navigate('/', { replace: true })

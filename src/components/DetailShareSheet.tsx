@@ -93,13 +93,17 @@ export default function DetailShareSheet({ mode, onClose, name, id, icon, captio
       if (!(e instanceof Error && (e.name === 'AbortError' || /cancel/i.test(e.message)))) setError('分享失败，请重试')
     } finally { setBusy(false) }
   }
-  return <ModalSheet open onClose={onClose} label={title} variant="picker" size="content">
-    <header className="flex items-center justify-between px-5 py-2"><h2 className="text-section">{title}</h2>
-      <button className="min-h-11 text-accent" onClick={onClose}>完成</button></header>
-    <div className="min-h-0 overflow-y-auto px-5 pb-[calc(24px+env(safe-area-inset-bottom))] text-center">
-      {image ? <img src={image} className="mx-auto mb-4 max-h-[52dvh] rounded-surface" alt={title+'预览'} /> : !error && <p role="status">正在生成…</p>}
+  return <ModalSheet open onClose={onClose} label={title} variant="picker" size="preview">
+    <header className="flex shrink-0 items-center justify-between px-5 py-2">
+      <h2 tabIndex={-1} data-modal-autofocus className="text-section outline-none">{title}</h2>
+      <button type="button" className="sheet-action text-right text-accent" onClick={onClose}>完成</button>
+    </header>
+    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-[calc(24px+env(safe-area-inset-bottom))] text-center">
+      <div className="flex min-h-0 flex-1 items-center justify-center">
+        {image ? <img src={image} className="max-h-full max-w-full rounded-surface" alt={title+'预览'} /> : !error && <p role="status">正在生成…</p>}
+      </div>
       {error && <p role="alert" className="text-danger">{error}</p>}
-      <button disabled={!image || busy} onClick={() => void share()} className="min-h-12 w-full rounded-control bg-accent text-ink-inverse disabled:opacity-50">{qr ? '分享二维码' : '分享卡片'}</button>
+      <button disabled={!image || busy} onClick={() => void share()} className="press-primary min-h-12 w-full shrink-0 rounded-control bg-accent text-ink-inverse disabled:opacity-50">{qr ? '分享二维码' : '分享卡片'}</button>
     </div>
   </ModalSheet>
 }

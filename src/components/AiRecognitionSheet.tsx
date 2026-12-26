@@ -45,9 +45,9 @@ export default function AiRecognitionSheet({ open, onClose, categories, current,
     && !categories.some(child => child.deletedAt === null && child.parentId === category.id)
     && !!matchRecognitionCategory(category.name, categories))
   const matchedCategory = matchRecognitionCategory(candidate?.categoryName ?? null, availableCategories)
-  const pickerClass = 'mt-1 flex min-h-11 w-full min-w-0 items-center gap-2 rounded-control bg-surface-sunken px-3 py-2 text-left text-body text-ink-primary active:opacity-70'
+  const pickerClass = 'mt-1 flex min-h-11 w-full min-w-0 items-center gap-2 rounded-control bg-surface-sunken px-3 py-2 text-left text-body text-ink-primary press:opacity-70'
   const fields = RECOGNITION_FIELDS.filter(field => ['name', 'categoryName', 'note'].includes(field) || (mode === 'order' && allowPurchaseInfo))
-  const inputClass = 'mt-1 min-h-11 w-full min-w-0 rounded-control border border-line-strong bg-surface-sunken px-3 text-[16px] text-ink-primary'
+  const inputClass = 'field-control mt-1 min-h-11 w-full min-w-0 rounded-control bg-surface-sunken px-3 text-[16px] text-ink-primary'
 
   const cancel = () => {
     generation.current++
@@ -180,14 +180,14 @@ export default function AiRecognitionSheet({ open, onClose, categories, current,
     onExited={() => { setImages([]); setCropId(null); setCandidate(null); setSelected([]); setError(''); setMode('photo') }}>
     <header className="flex shrink-0 items-center justify-between px-5 py-3">
       <h2 className="text-section text-ink-primary">AI 辅助录入</h2>
-      <button data-modal-autofocus type="button" onClick={close} aria-label="关闭 AI 识别" className="h-11 rounded-control px-3 text-secondary text-ink-secondary">关闭</button>
+      <button data-modal-autofocus type="button" onClick={close} aria-label="关闭 AI 识别" className="sheet-action px-3 text-secondary text-ink-secondary">关闭</button>
     </header>
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-4" data-ai-content>
       <p className="text-secondary leading-relaxed text-ink-tertiary">可多选或继续添加最多 {RECOGNITION_MAX_IMAGES} 张同一物品的图片。识别后请核对，填入表单后仍需保存。</p>
       <div className="mt-4 flex gap-2" role="group" aria-label="识别模式">
         {(['photo', 'order'] as const).map(value => <button key={value} type="button" aria-pressed={mode === value} disabled={!!busy}
           onClick={() => { setMode(value); setCandidate(null); setSelected([]); setError('') }}
-          className={`min-h-11 flex-1 rounded-control border px-3 text-secondary disabled:opacity-40 ${mode === value ? 'border-accent-line bg-accent-soft text-accent' : 'border-line bg-surface text-ink-secondary'}`}>
+          className={`press-row min-h-11 flex-1 rounded-control border px-3 text-secondary disabled:opacity-40 ${mode === value ? 'border-accent-line bg-accent-soft text-accent' : 'border-line bg-surface text-ink-secondary'}`}>
           {value === 'photo' ? '物品照片' : '订单截图'}
         </button>)}
       </div>
@@ -200,8 +200,8 @@ export default function AiRecognitionSheet({ open, onClose, categories, current,
       <input ref={albumInput} type="file" accept="image/*" multiple className="hidden" data-ai-file="album"
         onChange={event => { void chooseFiles(Array.from(event.target.files ?? [])); event.target.value = '' }} />
       <div className="mt-4 flex gap-2">
-        <button type="button" disabled={!!busy || cropOpen || images.length >= RECOGNITION_MAX_IMAGES} onClick={() => cameraInput.current?.click()} className="min-h-11 flex-1 rounded-control border border-line bg-surface px-3 text-secondary text-ink-primary disabled:opacity-40">拍照</button>
-        <button type="button" disabled={!!busy || cropOpen || images.length >= RECOGNITION_MAX_IMAGES} onClick={() => albumInput.current?.click()} className="min-h-11 flex-1 rounded-control border border-line bg-surface px-3 text-secondary text-ink-primary disabled:opacity-40">{images.length ? '继续添加图片' : mode === 'photo' ? '选择物品照片' : '导入订单截图'}</button>
+        <button type="button" disabled={!!busy || cropOpen || images.length >= RECOGNITION_MAX_IMAGES} onClick={() => cameraInput.current?.click()} className="press-row min-h-11 flex-1 rounded-control border border-line bg-surface px-3 text-secondary text-ink-primary disabled:opacity-40">拍照</button>
+        <button type="button" disabled={!!busy || cropOpen || images.length >= RECOGNITION_MAX_IMAGES} onClick={() => albumInput.current?.click()} className="press-row min-h-11 flex-1 rounded-control border border-line bg-surface px-3 text-secondary text-ink-primary disabled:opacity-40">{images.length ? '继续添加图片' : mode === 'photo' ? '选择物品照片' : '导入订单截图'}</button>
       </div>
       {cropOpen && source ? <section className="mt-4 rounded-card border border-line bg-surface p-3" aria-label="裁剪识别区域">
         <h3 ref={cropHeading} tabIndex={-1} className="text-item text-ink-primary outline-none">裁剪识别区域 · 第 {images.findIndex(image => image.id === source.id) + 1} 张</h3>
@@ -231,8 +231,8 @@ export default function AiRecognitionSheet({ open, onClose, categories, current,
             <img src={image.image} alt={images.length === 1 ? '待识别图片预览' : `待识别图片 ${index + 1} 预览`} className="h-28 w-full rounded-control object-contain" />
             <p className="mt-1 text-caption text-ink-secondary">第 {index + 1} 张{image.height > image.width * 3.5 && !image.cropped ? ' · 待裁剪' : ''}</p>
             <div className="mt-1 flex gap-1">
-              <button type="button" disabled={!!busy} onClick={() => startCrop(image)} aria-label={`裁剪第 ${index + 1} 张图片`} className="min-h-11 flex-1 rounded-control px-2 text-secondary text-accent disabled:opacity-40">裁剪</button>
-              <button type="button" disabled={!!busy} onClick={() => removeImage(image.id)} aria-label={`移除第 ${index + 1} 张图片`} className="min-h-11 flex-1 rounded-control px-2 text-secondary text-ink-secondary disabled:opacity-40">移除</button>
+              <button type="button" disabled={!!busy} onClick={() => startCrop(image)} aria-label={`裁剪第 ${index + 1} 张图片`} className="press-text min-h-11 flex-1 px-2 text-secondary text-accent disabled:opacity-40">裁剪</button>
+              <button type="button" disabled={!!busy} onClick={() => removeImage(image.id)} aria-label={`移除第 ${index + 1} 张图片`} className="press-text min-h-11 flex-1 px-2 text-secondary text-ink-secondary disabled:opacity-40">移除</button>
             </div>
           </div>)}
         </div>
@@ -283,14 +283,14 @@ export default function AiRecognitionSheet({ open, onClose, categories, current,
       {busy && <p role="status" className="mb-2 text-secondary text-ink-secondary">{busy === 'preparing' ? '正在准备图片…' : '正在识别，请稍候，通常需要数秒至一分钟…'}</p>}
       {!busy && <p className="mb-2 text-caption text-ink-tertiary">{candidate ? selected.length ? `已选择 ${selected.length} 项，填入后请在表单中保存。` : '请勾选或补充要填入的内容，也可关闭后手动填写。' : cropOpen ? '确认区域后，再点击开始识别。' : needsCrop ? '长截图请先裁剪商品区域。' : images.length ? `${images.length} 张图片已准备好，点击开始识别。` : '请选择图片；选择后不会自动上传。'}</p>}
       <div className="flex gap-2">
-        {busy === 'recognizing' ? <button type="button" onClick={cancel} className="min-h-11 w-full rounded-control border border-line bg-surface text-secondary text-ink-primary">取消识别</button>
+        {busy === 'recognizing' ? <button type="button" onClick={cancel} className="press-row min-h-11 w-full rounded-control border border-line bg-surface text-secondary text-ink-primary">取消识别</button>
           : cropOpen && source ? <>
-            <button type="button" disabled={!!busy} onClick={() => setCropId(null)} className="min-h-11 rounded-control border border-line px-3 text-secondary text-ink-secondary disabled:opacity-40">取消裁剪</button>
-            <button type="button" disabled={!!busy} onClick={() => void useCrop()} className="min-h-11 flex-1 rounded-control bg-ink-solid px-3 text-secondary text-ink-inverse disabled:opacity-40">使用此区域</button>
+            <button type="button" disabled={!!busy} onClick={() => setCropId(null)} className="press-row min-h-11 rounded-control border border-line px-3 text-secondary text-ink-secondary disabled:opacity-40">取消裁剪</button>
+            <button type="button" disabled={!!busy} onClick={() => void useCrop()} className="press-solid min-h-11 flex-1 rounded-control bg-ink-solid px-3 text-secondary text-ink-inverse disabled:opacity-40">使用此区域</button>
           </> : <>
             <button type="button" disabled={!images.length || !!busy} onClick={() => needsCrop ? startCrop(needsCrop) : void recognize()}
-              className={`min-h-11 flex-1 rounded-control px-3 text-secondary font-medium disabled:opacity-40 ${candidate ? 'border border-line bg-surface text-ink-primary' : 'bg-ink-solid text-ink-inverse'}`}>{needsCrop ? '裁剪图片' : candidate ? '重新识别' : '开始识别'}</button>
-            {candidate && <button type="button" disabled={selected.length === 0} onClick={apply} className="min-h-11 flex-1 rounded-control bg-ink-solid px-3 text-secondary font-medium text-ink-inverse disabled:opacity-40">填入表单</button>}
+              className={`min-h-11 flex-1 rounded-control px-3 text-secondary font-medium disabled:opacity-40 ${candidate ? 'press-row border border-line bg-surface text-ink-primary' : 'press-solid bg-ink-solid text-ink-inverse'}`}>{needsCrop ? '裁剪图片' : candidate ? '重新识别' : '开始识别'}</button>
+            {candidate && <button type="button" disabled={selected.length === 0} onClick={apply} className="press-solid min-h-11 flex-1 rounded-control bg-ink-solid px-3 text-secondary font-medium text-ink-inverse disabled:opacity-40">填入表单</button>}
           </>}
       </div>
     </footer>

@@ -47,7 +47,7 @@ export default function WarrantyInput({ purchaseDate, value, onChange }: {
         </div>
         {expiresAt !== null && (
           <button type="button" onClick={() => onChange({ kind: 'date', date: expiresAt })}
-            className="mt-2 text-caption text-accent underline-offset-2 hover:underline">
+            className="press-text min-h-11 text-caption text-accent underline-offset-2 hover:underline">
             改为手动指定到期日
           </button>
         )}

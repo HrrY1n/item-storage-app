@@ -251,7 +251,7 @@ export default function ItemCard({
   const detailsId = useId()
   if (summary) {
     return <article className="min-w-0" data-item-card="" data-layout-id={item.id}>
-      <Link to={to} state={{ itemBackground: location }} className={`item-card block active:bg-surface-sunken ${className}`}>
+      <Link to={to} state={{ itemBackground: location }} className={`item-card block press:bg-surface-sunken ${className}`}>
         <ItemLine item={item} iconUrl={iconUrl}>
           <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-caption text-ink-tertiary [overflow-wrap:anywhere]">
             <span>{categoryName}</span>
@@ -271,7 +271,7 @@ export default function ItemCard({
         to={to}
         state={{ itemBackground: location }}
         aria-label={`查看${name}详情`}
-        className={`item-card group ${horizontal ? 'grid grid-cols-[88px_minmax(0,1fr)] items-center [&_[data-warranty-strip]]:col-span-full' : 'flex h-full flex-col'} overflow-hidden rounded-surface border border-line bg-surface active:bg-surface-sunken ${className}`}
+        className={`item-card group ${horizontal ? 'grid grid-cols-[88px_minmax(0,1fr)] items-center [&_[data-warranty-strip]]:col-span-full' : 'flex h-full flex-col'} overflow-hidden rounded-surface border border-line bg-surface press:bg-surface-sunken ${className}`}
       >
         <div className={horizontal ? 'relative p-2.5 pr-0' : 'relative p-2.5 pb-0'}>
           <ObjectPlate
@@ -324,7 +324,7 @@ export default function ItemCard({
       {hasDetails && (
         <button
           type="button"
-          className="item-card-toggle absolute right-1 top-1 flex h-11 w-11 items-center justify-center rounded-pill text-ink-secondary transition-colors hover:text-accent active:text-accent"
+          className="item-card-toggle absolute right-1 top-1 flex h-11 w-11 items-center justify-center rounded-pill text-ink-secondary transition-colors hover:text-accent press:text-accent"
           aria-expanded={expanded}
           aria-controls={detailsId}
           aria-label={`${expanded ? '收起' : '展开'}${name}的详细信息`}

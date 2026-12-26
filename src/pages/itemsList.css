@@ -18,7 +18,7 @@
   gap: 12px 4px;
 }
 .collection-icon-tile { display: flex; flex-direction: column; align-items: center; min-width: 0; min-height: 44px; }
-.collection-icon-tile:active { opacity: .7; }
+.collection-icon-tile:is(:active, [data-contact]) { opacity: .7; }
 .disposition-switch [role='radio'] {
   flex-direction: column;
   gap: 2px;

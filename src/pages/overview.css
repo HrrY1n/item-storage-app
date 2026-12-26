@@ -14,7 +14,7 @@
 .overview-page.page-content { padding-top: 12px; }
 .overview-tools { display: flex; align-items: center; gap: 5px; }
 .overview-tools :is(a, button) { display:grid; place-items:center; width:44px; height:44px; border-radius:50%; background:var(--color-surface); color:var(--color-ink-secondary); }
-.overview-tools :is(a, button):active { background: var(--color-accent-soft); color: var(--color-accent); }
+.overview-tools :is(a, button):is(:active, [data-contact]) { background: var(--color-accent-soft); color: var(--color-accent); }
 .overview-tools svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.65; stroke-linecap:round; stroke-linejoin:round; }
 .overview-asset-card {
   margin-top: 10px;
@@ -38,7 +38,7 @@
 .overview-caption { flex-wrap:wrap; min-height:44px; font-size:.9375rem; font-weight:550; color:var(--color-ink-secondary); }
 .overview-currency { position:relative; min-width:44px; min-height:44px; gap:3px; font-size:.8125rem; border-radius:10px; }
 .overview-currency select { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
-.overview-currency:has(select:focus-visible) { outline:2px solid var(--color-focus-ring); }
+.overview-currency:has(select:focus-visible) { outline:2px solid var(--color-focus-ring); outline-offset:2px; }
 .overview-totals { padding:0 0 12px; font-variant-numeric:tabular-nums; }
 .overview-totals > strong {
   display:block;
@@ -57,7 +57,7 @@
 .overview-costs > div { flex:1 1 max-content; min-width:0; overflow-wrap:anywhere; }
 .overview-counts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; }
 .overview-counts a { display:flex; flex-direction:column; gap:3px; padding:6px 0; min-height:44px; border-radius:10px; }
-.overview-counts a:active { background: var(--color-accent-soft); }
+.overview-counts a:is(:active, [data-contact]) { background: var(--color-accent-soft); }
 .overview-counts span:not(.sr-only) { font-size:.8125rem; color:var(--color-ink-tertiary); }
 .overview-counts strong { font-size:1.625rem; line-height:1.2; font-weight:650; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
 .overview-hero + .overview-counts { border-top:1px solid var(--color-line); }
@@ -123,13 +123,13 @@
   box-shadow:var(--shadow-card);
   color:var(--color-ink-secondary);
 }
-.overview-objects:active .overview-edit { color:var(--color-accent); background:var(--color-accent-soft); }
+.overview-objects:is(:active, [data-contact]) .overview-edit { color:var(--color-accent); background:var(--color-accent-soft); }
 @media (prefers-reduced-motion: no-preference) {
   .overview-art { transition:transform .22s ease-out; }
-  .overview-objects:active .overview-art { transform:scale(.965); transition-duration:80ms; }
+  .overview-objects:is(:active, [data-contact]) .overview-art { transform:scale(.965); transition-duration:80ms; }
 }
 .overview-clear { display:flex; align-items:center; gap:7px; min-height:44px; margin:6px 0 -4px; border-top:1px solid var(--color-line); font-size:.8125rem; color:var(--color-ink-secondary); }
-.overview-clear:active, .overview-only-category:active { color:var(--color-accent); }
+.overview-clear:is(:active, [data-contact]), .overview-only-category:is(:active, [data-contact]) { color:var(--color-accent); }
 .overview-subhead { display:flex; justify-content:space-between; align-items:center; gap:8px; margin:10px 2px 2px; }
 .overview-subhead h2 { font-size:1.0625rem; font-weight:650; }
 .overview-subhead a { display:flex; gap:4px; min-height:44px; align-items:center; font-size:.875rem; color:var(--color-ink-secondary); }
@@ -142,7 +142,7 @@
 .overview-reminders .overview-subhead { column-gap:14px; }
 .overview-reminder { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:8px; padding:8px 14px; min-height:52px; border-radius:inherit; }
 .overview-reminder + .overview-reminder { border-top:1px solid var(--color-line); border-top-left-radius:0; border-top-right-radius:0; }
-.overview-reminder:active { background:var(--color-surface-sunken); }
+.overview-reminder:is(:active, [data-contact]) { background:var(--color-surface-sunken); }
 .overview-reminder strong { font-size:.9375rem; font-weight:550; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 .overview-reminder .num { display:grid; gap:2px; font-size:.8125rem; line-height:1.35; color:var(--color-ink-secondary); }
 @media (max-height:600px) {
@@ -151,6 +151,9 @@
 }
 .overview-only-category { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:44px; margin-top:8px; border-top:1px solid var(--color-line); font-size:.9375rem; }
 .overview-segments { display:inline-flex; align-items:center; gap:2px; }
+.overview-segments button, .overview-legend button { transition:background-color 140ms ease-out; }
+.overview-subhead a { border-radius:10px; transition:opacity 140ms ease-out; }
+.overview-subhead a:is(:active, [data-contact]) { opacity:.56; }
 .overview-segments button { min-height:44px; padding-inline:8px; color:var(--color-ink-tertiary); font-size:.8125rem; border-radius:10px; }
 .overview-segments button[aria-pressed="true"] { color:var(--color-ink-primary); background:var(--color-surface-sunken); font-weight:650; }
 .overview-stack { display:flex; height:12px; border-radius:6px; overflow:hidden; margin:16px 0 12px; }
@@ -158,6 +161,9 @@
 .overview-legend { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
 .overview-legend button { display:flex; align-items:center; gap:6px; padding:8px; min-height:44px; font-size:.8125rem; border-radius:8px; overflow-wrap:anywhere; }
 .overview-legend button[aria-pressed="true"] { background:var(--color-surface-sunken); }
+.overview-segments button:enabled:is(:active, [data-contact]), .overview-legend button:enabled:is(:active, [data-contact]) {
+  background-color:var(--press-fill); transition-duration:55ms;
+}
 .overview-legend i { width:7px; height:17px; border-radius:4px; flex:none; }
 @media (min-width:640px) {
   .overview-head { padding-inline: 28px; margin-inline: -28px; }

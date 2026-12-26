@@ -132,7 +132,7 @@ export default function ConvertToOwnedSheet({
             type="button"
             disabled={busy}
             onClick={close}
-            className="flex h-11 flex-1 items-center justify-center rounded-control border border-line bg-surface text-secondary text-ink-secondary transition-opacity active:opacity-70"
+            className="flex h-11 flex-1 items-center justify-center rounded-control border border-line bg-surface text-secondary text-ink-secondary transition-opacity press:opacity-70"
           >
             取消
           </button>
@@ -140,7 +140,7 @@ export default function ConvertToOwnedSheet({
             type="button"
             onClick={() => void handleSubmit()}
             disabled={busy}
-            className="flex h-11 flex-1 items-center justify-center rounded-control bg-ink-solid text-secondary font-medium text-ink-inverse transition-opacity active:opacity-70 disabled:opacity-40"
+            className="flex h-11 flex-1 items-center justify-center rounded-control press-solid bg-ink-solid text-secondary font-medium text-ink-inverse disabled:opacity-40"
           >
             {busy ? '处理中…' : '确认购入'}
           </button>

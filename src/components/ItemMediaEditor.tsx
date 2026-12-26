@@ -101,8 +101,8 @@ export default function ItemMediaEditor({ iconAssetId, onCover, iconUrl, categor
       </button>
       <div className="form-identity-fields">{children}</div>
       {variant === 'detail' && <div className="mt-2 flex gap-2">
-        <button type="button" className="detail-cover-action" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? '⌃ 收起' : '⌄ 图标'}</button>
-        <button type="button" className="detail-cover-action" disabled={busy} onClick={() => void pick('sticker')}>✂ 贴纸</button>
+        <button type="button" className="press-row detail-cover-action" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? '⌃ 收起' : '⌄ 图标'}</button>
+        <button type="button" className="press-row detail-cover-action" disabled={busy} onClick={() => void pick('sticker')}>✂ 贴纸</button>
       </div>}
       {footer}
     </section>
@@ -119,11 +119,11 @@ export default function ItemMediaEditor({ iconAssetId, onCover, iconUrl, categor
       </div>}
       {source === 'emoji' && <div className="emoji-covers">
         <div className="flex flex-wrap gap-1">{['⌚','🎧','📱','🎒','📚','👟','🧸','🏷️'].map(symbol =>
-          <button type="button" key={symbol} disabled={busy} onClick={() => void pick('emoji', symbol)} className="h-11 w-11 text-2xl" aria-label={'使用 ' + symbol}>{symbol}</button>)}</div>
+          <button type="button" key={symbol} disabled={busy} onClick={() => void pick('emoji', symbol)} className="press-icon h-11 w-11 text-2xl" aria-label={'使用 ' + symbol}>{symbol}</button>)}</div>
         <div className="flex items-center gap-2">
           <input aria-label="输入 Emoji" placeholder="输入 Emoji" value={emoji} maxLength={40} onChange={event => setEmoji(event.target.value)}
-            className="h-11 min-w-0 flex-1 rounded-control bg-surface-sunken px-3 text-base"/>
-          <button type="button" disabled={busy || !emoji.trim()} onClick={() => void pick('emoji', emoji.trim())} className="h-11 px-3 text-secondary text-accent disabled:opacity-40">使用</button>
+            className="field-control h-11 min-w-0 flex-1 rounded-control bg-surface-sunken px-3 text-base"/>
+          <button type="button" disabled={busy || !emoji.trim()} onClick={() => void pick('emoji', emoji.trim())} className="press-text h-11 px-3 text-secondary text-accent disabled:opacity-40">使用</button>
         </div>
       </div>}
     </section>}

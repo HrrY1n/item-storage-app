@@ -186,13 +186,29 @@ try {
   await button('完成')
   await poll(() => !document.querySelector('dialog[aria-label="分类"]'))
   await ev(() => document.querySelector('input[aria-label="物品名称"]').focus())
-  await send('Input.insertText',{text:'分类验收 · 新摄影设备'})
+  const itemName = '分类验收 · 新摄影设备'
+  await send('Input.insertText',{text:itemName})
   await poll(() => [...document.querySelectorAll('header button')].some(button => button.textContent.trim() === '保存' && !button.disabled))
   await button('保存')
-  await poll(() => /^\/items\/[^/]+$/.test(location.pathname))
+  // 直接打开新增页时，保存后回到列表。/items/new 本身也符合旧的详情路径正则。
+  await poll(() => location.pathname === '/items' && !document.querySelector('dialog:modal'))
   const created = await readDev()
   const photo = created.categories.find(c => c.name === '摄影摄像')
-  check('新二级分类可正常保存并显示物品', created.items.some(item => item.name === '分类验收 · 新摄影设备' && item.categoryId === photo.id))
+  const added = created.items.filter(item => !upgraded.items.some(old => old.id === item.id))
+  check('新二级分类只新增一件物品且归属正确', created.items.length === upgraded.items.length + 1 &&
+    added.length === 1 && added[0].name === itemName && added[0].categoryId === photo.id)
+  const detailPath = '/items/' + added[0].id
+  await poll(path => !!document.querySelector(`main a[href="${path}"]`), detailPath)
+  check('列表显示新物品的名称和二级分类', await ev(({path, name, category}) => {
+    const card = document.querySelector(`main a[href="${path}"]`)
+    return card.innerText.includes(name) && card.innerText.includes(category)
+  }, {path:detailPath, name:itemName, category:photo.name}))
+  await ev(path => document.querySelector(`main a[href="${path}"]`).click(), detailPath)
+  await poll(path => location.pathname === path && !!document.querySelector('dialog:modal [data-item-detail]'), detailPath)
+  check('列表打开同一件物品的详情和正确分类链接', await ev(({name, categoryId}) => {
+    const detail = document.querySelector('dialog:modal [data-item-detail]')
+    return detail.querySelector('h2')?.textContent === name && !!detail.querySelector(`a[href="/categories/${categoryId}"]`)
+  }, {name:itemName, categoryId:photo.id}))
   await navigate(DEV,'/categories')
   check('保存后分类页件数实时更新', await ev(() => document.querySelector('main section a').textContent.includes('3 件') && [...document.querySelectorAll('main .grid a')].find(a => a.textContent.includes('摄影摄像')).textContent.includes('1 件')))
   await shot('01-categories-light')

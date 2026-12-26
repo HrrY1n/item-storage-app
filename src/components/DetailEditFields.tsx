@@ -102,7 +102,7 @@ export function DetailTagFields({ tags, selected, onChange, onError, newName, se
       onClick={() => onChange((selected.includes(tag.id) ? selected.filter(id => id !== tag.id) : [...selected, tag.id]).sort())} />)}</div>
     <div className="mt-2 flex items-center gap-2"><input aria-label="新建标签" placeholder="新建标签" disabled={busy} value={newName} className={editInput} onChange={e => setNewName(e.target.value)}
       onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void add() } }} />
-      <button className="min-h-11 shrink-0 px-2 text-accent disabled:opacity-40" disabled={busy || !newName.trim()} onClick={() => void add()}>添加</button></div>
+      <button className="press-text min-h-11 shrink-0 px-2 text-accent disabled:opacity-40" disabled={busy || !newName.trim()} onClick={() => void add()}>添加</button></div>
     {newName.trim() && <p className="mt-2 text-caption text-ink-secondary" role="status">新标签还没添加，请点「添加」或清空输入。</p>}
   </>
 }

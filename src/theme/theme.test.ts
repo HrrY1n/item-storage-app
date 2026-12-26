@@ -185,9 +185,13 @@ describe('主题切换的动效契约', () => {
     expect(Number(m![1])).toBeLessThanOrEqual(360)
   })
 
-  it('prefers-reduced-motion 会一次性压制所有动画与过渡', () => {
-    expect(css).toMatch(
-      /@media \(prefers-reduced-motion: reduce\)[\s\S]*animation-duration: 0\.01ms !important[\s\S]*transition-duration: 0\.01ms !important/,
-    )
+  it('减少动态效果时，元素与前后伪元素都不创建动画或过渡', () => {
+    // 极短的非零时长仍会在松开导航按钮时创建过渡，浏览器回归同时检查 getAnimations()。
+    const reduced = /@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n\}/.exec(css)
+    expect(reduced).not.toBeNull()
+    const rule = /\*\s*,\s*\*::before\s*,\s*\*::after\s*\{([^{}]+)\}/.exec(reduced![1])
+    expect(rule).not.toBeNull()
+    expect(rule![1]).toContain('animation: none !important;')
+    expect(rule![1]).toContain('transition: none !important;')
   })
 })

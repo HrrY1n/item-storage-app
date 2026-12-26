@@ -131,7 +131,7 @@ function ListRow({
 
   return (
     <Link to={to} state={{ itemBackground: location }} data-layout-id={item.id}
-      className="block transition-colors active:bg-surface-sunken sm:hover:bg-surface-sunken">
+      className="block transition-colors press:bg-surface-sunken sm:hover:bg-surface-sunken">
       <ItemLine item={item} iconUrl={iconUrl}>
         <div className="mt-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-caption text-ink-tertiary">
           <span className="min-w-0 [overflow-wrap:anywhere]">{categoryName}</span>
@@ -364,7 +364,7 @@ export default function ItemsListPage() {
               type="button"
               onClick={() => { layout.capture(); setView(view === 'grid' ? 'list' : 'grid') }}
               aria-label={view === 'grid' ? '切换为列表视图' : '切换为网格视图'}
-              className="search-tool shrink-0 rounded-pill active:bg-accent-soft"
+              className="search-tool shrink-0 rounded-pill press:bg-accent-soft"
             >
               {view === 'grid' ? (
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
@@ -416,7 +416,7 @@ export default function ItemsListPage() {
               {visible.length === 0 ? '没有匹配的物品' : <>找到 <span className="num">{visible.length}</span> 件物品</>}
             </p>
             <button type="button" onClick={() => { layout.capture(); setQuery(''); setCategoryId(null); setDisposition('all') }}
-              className="min-h-11 shrink-0 text-accent hover:underline">重置筛选</button>
+              className="press-text min-h-11 shrink-0 text-accent hover:underline">重置筛选</button>
           </div>
         )}
         {visible.length === 0 ? (

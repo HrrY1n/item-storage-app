@@ -49,7 +49,7 @@ function OverviewDistribution({ slices, group, setGroup }: {
       </Link>
     ) : selected ? <>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2" aria-live="polite">
-        <div className="min-w-0"><Link className="inline-flex min-h-11 items-center text-secondary text-ink-secondary [overflow-wrap:anywhere]" to={'/categories/'+selected.categoryId}>{selected.name} ›</Link>
+        <div className="min-w-0"><Link className="press-text inline-flex min-h-11 items-center text-secondary text-ink-secondary [overflow-wrap:anywhere]" to={'/categories/'+selected.categoryId}>{selected.name} ›</Link>
           <p className="num text-caption text-ink-tertiary"><strong className="mr-1 text-section text-ink-primary">{selected.count}</strong> / {total} 件</p></div>
         <p className="num text-title-card" style={{color}}>{(100 * selected.ratio).toFixed(1)}%</p>
       </div>
@@ -181,7 +181,7 @@ export default function HomePage({ covered = false }: { covered?: boolean }) {
               <div className="overview-summary">
                 {(hasAmounts || showCurrency) && <div className="overview-caption">
                   <h2>{totalText !== null ? '估算资产' : '物品概况'}</h2>
-                  {(hasAmounts || currencies.length > 1) && <button type="button" className="grid h-11 w-11 shrink-0 place-items-center rounded-pill text-ink-secondary active:bg-surface-sunken" aria-label={hideAmounts ? '显示资产金额' : '隐藏资产金额'} aria-pressed={hideAmounts} onClick={() => setHideAmounts(!hideAmounts)}>
+                  {(hasAmounts || currencies.length > 1) && <button type="button" className="grid h-11 w-11 shrink-0 place-items-center rounded-pill text-ink-secondary press:bg-surface-sunken" aria-label={hideAmounts ? '显示资产金额' : '隐藏资产金额'} aria-pressed={hideAmounts} onClick={() => setHideAmounts(!hideAmounts)}>
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>{hideAmounts && <path d="m3 3 18 18"/>}</svg>
                   </button>}
                   {showCurrency && <label className="overview-currency">
@@ -231,7 +231,7 @@ export default function HomePage({ covered = false }: { covered?: boolean }) {
             <div className="overview-subhead flex-wrap">
               <h2 id="overview-reminders-title">到期提醒</h2>
               {expiring.length > 0 && <button type="button" aria-label="关闭保修提醒" title="关闭这批保修提醒"
-                className="ml-auto min-h-11 text-caption text-ink-secondary active:text-accent" onClick={dismissWarrantyReminders}>
+                className="ml-auto min-h-11 text-caption text-ink-secondary press:text-accent" onClick={dismissWarrantyReminders}>
                 关闭本批保修提醒
               </button>}
               <Link to="/calendar">查看日历 <span aria-hidden>›</span></Link>
@@ -274,7 +274,7 @@ export default function HomePage({ covered = false }: { covered?: boolean }) {
           </section>}
           <section className="overview-paper">
             <h2 className="text-item font-semibold">心愿清单</h2>
-            {wishes.length ? wishes.slice(0,5).map(item => <Link key={item.id} className="flex min-h-11 items-center justify-between gap-4" to={`/items/${item.id}`} state={{ itemBackground: location }}>
+            {wishes.length ? wishes.slice(0,5).map(item => <Link key={item.id} className="press-row -mx-2 flex min-h-11 items-center justify-between gap-4 px-2" to={`/items/${item.id}`} state={{ itemBackground: location }}>
               <span className="min-w-0 truncate">{item.name}</span>
               {isOwned(item) && <span className="shrink-0 text-caption text-ink-tertiary">已持有</span>}
               {!!item.wishRating && <span className="shrink-0 text-caption text-danger">{item.wishRating}/5 ♥</span>}</Link>) :
@@ -287,9 +287,9 @@ export default function HomePage({ covered = false }: { covered?: boolean }) {
       )}
       <ModalSheet open={pickerOpen} label="选择概览展示物品" variant="picker" size="content" onClose={() => setPickerOpen(false)}>
         <header className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-line px-4">
-          <button type="button" onClick={() => setPickerOpen(false)} className="min-h-11 min-w-11 px-1 text-secondary text-ink-secondary">取消</button>
+          <button type="button" onClick={() => setPickerOpen(false)} className="sheet-action px-1 text-secondary text-ink-secondary">取消</button>
           <h2 tabIndex={-1} data-modal-autofocus className="text-section text-ink-primary outline-none">概览展示物品</h2>
-          <button type="button" disabled={validDraft.length === 0} onClick={() => saveDisplayItems(validDraft)} className="min-h-11 min-w-11 px-1 text-secondary font-medium text-accent disabled:text-ink-faint">完成</button>
+          <button type="button" disabled={validDraft.length === 0} onClick={() => saveDisplayItems(validDraft)} className="sheet-action px-1 text-secondary font-medium text-accent disabled:text-ink-faint">完成</button>
         </header>
         <div className="flex shrink-0 items-center justify-between gap-3 px-5 py-4 text-caption text-ink-tertiary">
           <p>{validDraft.length >= OVERVIEW_ITEMS_MAX ? '已选两件，可先取消一件' : '最多选两件，按选择顺序展示'}</p>
@@ -298,7 +298,7 @@ export default function HomePage({ covered = false }: { covered?: boolean }) {
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-2" role="group" aria-label="持有中的物品">
           {owned.map(item => {
             const selected = validDraft.indexOf(item.id)
-            return <button key={item.id} type="button" aria-pressed={selected >= 0} disabled={selected < 0 && validDraft.length >= OVERVIEW_ITEMS_MAX} className={`mb-2 flex min-h-16 w-full items-center gap-3 rounded-card border px-3 py-2 text-left transition-colors disabled:opacity-40 ${selected >= 0 ? 'border-accent-line bg-accent-soft' : 'border-line bg-surface'}`}
+            return <button key={item.id} type="button" aria-pressed={selected >= 0} disabled={selected < 0 && validDraft.length >= OVERVIEW_ITEMS_MAX} className={`press-row mb-2 flex min-h-16 w-full items-center gap-3 rounded-card border px-3 py-2 text-left transition-colors disabled:opacity-40 ${selected >= 0 ? 'border-accent-line bg-accent-soft' : 'border-line bg-surface'}`}
               onClick={() => setDraftIds(ids => {
                 const valid = ids.filter(id => owned.some(item => item.id === id))
                 return valid.includes(item.id) ? valid.filter(id => id !== item.id) : valid.length < OVERVIEW_ITEMS_MAX ? [...valid, item.id] : valid
@@ -311,7 +311,7 @@ export default function HomePage({ covered = false }: { covered?: boolean }) {
           {owned.length === 0 && <p className="px-2 py-8 text-center text-secondary text-ink-tertiary">暂无持有中的物品</p>}
         </div>
         <footer className="shrink-0 border-t border-line px-5 pb-[calc(12px+env(safe-area-inset-bottom))] pt-2 text-center">
-          <button type="button" onClick={() => saveDisplayItems(null)} className="min-h-11 px-4 text-secondary text-accent">恢复自动选择</button>
+          <button type="button" onClick={() => saveDisplayItems(null)} className="press-text min-h-11 px-4 text-secondary text-accent">恢复自动选择</button>
           <p className="text-caption text-ink-tertiary">选择仅在当前设备保存</p>
         </footer>
       </ModalSheet>

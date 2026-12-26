@@ -74,8 +74,8 @@ export default function CategoryPicker({ categories, value, onChange, allowed, o
             onChange(pending)
             setOpen(false)
           }}
-          className="min-h-11 rounded-pill px-4 text-secondary text-accent disabled:opacity-40">完成</button>
-        <button type="button" onClick={cancel} className="order-first min-h-11 px-4 text-secondary text-ink-secondary">取消</button>
+          className="sheet-action px-4 text-secondary text-accent disabled:opacity-40">完成</button>
+        <button type="button" onClick={cancel} className="sheet-action order-first px-4 text-secondary text-ink-secondary">取消</button>
       </header>
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto p-4 pb-[calc(24px+env(safe-area-inset-bottom))]">
         <div className="category-options" role="group" aria-label="大类">
@@ -98,7 +98,7 @@ export default function CategoryPicker({ categories, value, onChange, allowed, o
               onClick={() => setPending(option.id)}>{option.label}</button>)}
         </div>}
         {onClear && value && <button type="button" onClick={() => { onClear(); setOpen(false) }}
-          className="mt-3 min-h-11 w-full text-secondary text-accent">清除分类建议</button>}
+          className="press-text mt-3 min-h-11 w-full text-secondary text-accent">清除分类建议</button>}
         {!current && <p className="text-center text-secondary text-ink-secondary">暂无分类，请先在设置中添加分类。</p>}
       </div>
     </ModalSheet>

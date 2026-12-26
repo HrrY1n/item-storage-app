@@ -57,9 +57,9 @@ export default function OverviewCamera({ categories, covered }: { categories: Ca
         {!ready && <p role="status" className="px-3 text-center text-secondary text-ink-secondary">正在打开相机…</p>}
       </div>
       <div className="flex flex-col items-center justify-between py-2">
-        <button type="button" aria-label="关闭相机" className="h-11 w-11 rounded-full bg-surface-sunken text-2xl text-ink-primary active:opacity-70" onClick={() => setOpen(false)}>×</button>
-        <button type="button" aria-label="拍摄物品并识别" disabled={!ready} className="h-12 w-12 rounded-full border-4 border-accent-line bg-accent disabled:opacity-40" onClick={() => void shoot()}/>
-      </div></div> : <button className="mx-auto flex min-h-11 items-center px-2" aria-label="打开 AI 物品相机" onClick={() => { setError(''); setReady(false); setOpen(true) }}>
+        <button type="button" aria-label="关闭相机" className="h-11 w-11 rounded-full bg-surface-sunken text-2xl text-ink-primary press:opacity-70" onClick={() => setOpen(false)}>×</button>
+        <button type="button" aria-label="拍摄物品并识别" disabled={!ready} className="press-primary h-12 w-12 rounded-full border-4 border-accent-line bg-accent disabled:opacity-40" onClick={() => void shoot()}/>
+      </div></div> : <button className="press-text mx-auto flex min-h-11 items-center px-2" aria-label="打开 AI 物品相机" onClick={() => { setError(''); setReady(false); setOpen(true) }}>
         <span className="inline-flex items-center gap-1.5 rounded-pill bg-accent-soft px-3 py-1.5 text-secondary font-medium text-accent"><span aria-hidden>✦</span> AI 识物</span></button>}
     {error && <p role="status" className="text-center text-caption text-ink-secondary">{error}</p>}
     <AiRecognitionSheet open={editor} initialFile={capture} onClose={() => { setEditor(false); setCapture(null) }} categories={categories} current={empty} allowPurchaseInfo

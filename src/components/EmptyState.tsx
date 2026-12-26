@@ -28,13 +28,13 @@ export default function EmptyState({ title, subtitle, icon = 'other', createLabe
       <h2 className={`text-ink-primary ${overview ? 'mt-4 text-title-card' : 'mt-3 text-section'}`}>{title}</h2>
       {subtitle && <p className="mt-2 text-secondary text-ink-secondary">{subtitle}</p>}
       {browseCategories && (
-        <Link to="/categories" className="mt-1 inline-flex min-h-11 items-center px-4 text-secondary text-accent active:opacity-60">
+        <Link to="/categories" className="mt-1 inline-flex min-h-11 items-center px-4 text-secondary text-accent press:opacity-60">
           浏览分类 <span aria-hidden className="ml-1">›</span>
         </Link>
       )}
       {createLabel && (
         <Link to="/items/new" state={{ itemBackground: location }}
-          className={`inline-flex min-h-12 items-center gap-2 rounded-pill bg-accent px-7 text-secondary font-medium text-ink-inverse motion-safe:transition-transform motion-safe:active:scale-[0.97] motion-reduce:active:brightness-90 ${overview ? 'mt-6' : 'mt-5'}`}>
+          className={`inline-flex min-h-12 items-center gap-2 rounded-pill bg-accent px-7 text-secondary font-medium text-ink-inverse motion-safe:transition-transform motion-safe:press:scale-[0.97] motion-reduce:press:brightness-90 ${overview ? 'mt-6' : 'mt-5'}`}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
             <path d="M12 5v14M5 12h14" />
           </svg>

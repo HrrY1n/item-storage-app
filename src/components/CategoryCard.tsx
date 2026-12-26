@@ -30,7 +30,7 @@ export default function CategoryCard({ category, count }: { category: Category; 
   return (
     <Link
       to={`/categories/${category.id}`}
-      className="group flex items-center gap-3 rounded-card border border-line bg-surface p-3.5 shadow-card transition-colors duration-150 ease-out-quint active:bg-surface-sunken sm:hover:border-line-strong"
+      className="group flex items-center gap-3 rounded-card border border-line bg-surface p-3.5 shadow-card transition-colors duration-150 ease-out-quint press:bg-surface-sunken sm:hover:border-line-strong"
     >
       <CategoryIconTile category={category} size={42} />
       <div className="min-w-0 flex-1">

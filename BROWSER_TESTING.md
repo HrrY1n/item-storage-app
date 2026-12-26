@@ -45,6 +45,7 @@ npm run preview -- --host=127.0.0.1 --port=4173 --strictPort
 
 | 命令 | 服务 | 核验内容 |
 |---|---|---|
+| `node scripts/verify-interactions.mjs` | 开发 | 触屏按住与取消、键盘焦点、强制颜色、嵌套弹层和返回手势。二维码使用本地模拟图，检查预览布局，不调用系统分享 |
 | `node scripts/verify-categories.mjs` | 开发和预览 | 旧分类补齐、物品归属与待同步记录、折叠、表单选择、离线分类封面 |
 | `node scripts/verify-form-state.mjs` | 开发 | 草稿保护、备份预览过期、恢复回滚和短屏布局 |
 | `node scripts/verify-recognition.mjs` | 开发 | [AI 辅助录入](docs/ai-recognition.md)的图片裁剪、模拟响应、取消与显式保存 |

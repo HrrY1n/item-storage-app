@@ -9,7 +9,7 @@ export default function ModalSheet({ open, ready = true, label, onClose, onExite
   onClose: () => void
   onExited?: () => void
   variant: 'detail' | 'picker'
-  size?: 'compact' | 'content' | 'tall'
+  size?: 'compact' | 'content' | 'preview' | 'tall'
   children: ReactNode
   /** 覆盖式编辑层：拖拽/回弹/关闭位移只作用于该层，共享面板保持固定。 */
   surfaceRef?: RefObject<HTMLElement | null>

@@ -143,7 +143,7 @@ export default function SearchPage() {
           <section className="pt-2">
             <div className="mb-2 flex items-center justify-between">
               <h1 className="text-section">全部物品 · {items.length}</h1>
-              <Link to="/" replace className="flex min-h-11 items-center text-secondary text-accent">返回概览</Link>
+              <Link to="/" replace className="press-text flex min-h-11 items-center text-secondary text-accent">返回概览</Link>
             </div>
             <ResultRows rows={items.map(item => ({ item, matchedVia: categoryPath(categories, item.categoryId) }))}
               iconOf={iconOf} />
@@ -158,7 +158,7 @@ export default function SearchPage() {
                   <button
                     type="button"
                     onClick={clearRecent}
-                    className="min-h-11 min-w-11 text-right text-secondary text-accent transition-opacity active:opacity-50"
+                    className="min-h-11 min-w-11 text-right text-secondary text-accent transition-opacity press:opacity-50"
                   >
                     清除
                   </button>
@@ -231,7 +231,7 @@ export default function SearchPage() {
             <p role="status" className="text-section text-ink-primary">没有找到匹配的物品</p>
             <p className="mb-3 mt-1 text-secondary text-ink-tertiary">已搜索持有、心愿和处置物品</p>
             <Link to="/items/new" state={{itemBackground: location, initialName: query.trim()}}
-              className="inline-flex min-h-12 items-center rounded-pill bg-accent px-5 text-secondary font-medium text-ink-inverse active:opacity-80">用这个名称新增物品</Link>
+              className="press-primary inline-flex min-h-12 items-center rounded-pill bg-accent px-5 text-secondary font-medium text-ink-inverse">用这个名称新增物品</Link>
           </div>
         )}
       </div>
@@ -257,7 +257,7 @@ function ResultRows({
           : matchedVia
         return (
           <Link key={item.id} to={`/items/${item.id}`} state={{ itemBackground: location }}
-            onClick={onSelect} className="block transition-colors active:bg-surface-sunken sm:hover:bg-surface-sunken">
+            onClick={onSelect} className="block transition-colors press:bg-surface-sunken sm:hover:bg-surface-sunken">
             <ItemLine item={item} iconUrl={iconOf(item)} showStatus>
               {explanation && <p className="mt-1 text-caption text-ink-tertiary [overflow-wrap:anywhere]">{explanation}</p>}
             </ItemLine>
